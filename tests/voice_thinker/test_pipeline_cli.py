@@ -6,12 +6,11 @@ import sys
 from pathlib import Path
 
 import pytest
+from test_voice_thinker import PIVOT, STABLE, dialogue
 
 from voice_thinker import expand, grpo_data
 from voice_thinker.protocol import partial_output
 from voice_thinker.runner import Output, generate_cached
-
-from test_voice_thinker import PIVOT, STABLE, dialogue
 
 ROOT = Path(__file__).resolve().parents[2]
 
