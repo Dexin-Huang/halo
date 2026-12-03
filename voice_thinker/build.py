@@ -24,13 +24,14 @@ REPLAY_SHARE = 0.15
 
 
 def replay_rows(n: int) -> list:
-    """The first n UltraChat train_sft conversations (MIT), streamed, with no thinker prompt."""
+    """The first exchange (user, assistant) of the first n UltraChat train_sft conversations (MIT), streamed, with no
+    thinker prompt. One exchange keeps the replay's token share near its row share."""
     from datasets import load_dataset
 
     out = []
     for r in load_dataset("HuggingFaceH4/ultrachat_200k", split="train_sft", streaming=True):
         out.append(dict(id=f"ultrachat-{r['prompt_id']}", call="replay", reasoning_effort="none",
-                        messages=r["messages"]))
+                        messages=r["messages"][:2]))
         if len(out) >= n:
             break
     return out
