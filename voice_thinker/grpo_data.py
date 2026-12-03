@@ -80,6 +80,7 @@ def main() -> None:
     s.add_argument("--k", type=int, default=8)
     s.add_argument("--temperature", type=float, default=0.9)
     s.add_argument("--batch-size", type=int, default=32)
+    s.add_argument("--max-batch-tokens", type=int, default=None, help="cap on padded prompt tokens per batch")
     s.add_argument("--out", type=Path, required=True)
     r = sub.add_parser("rows")
     r.add_argument("--items", type=Path, required=True)
@@ -90,7 +91,9 @@ def main() -> None:
     items = read_items(str(a.items))
     if a.cmd == "sample":
         calls = choose_calls(items, a.n_calls)
-        runner = Runner(a.model, a.adapter, a.model_class, batch_size=a.batch_size)
+        runner = Runner(
+            a.model, a.adapter, a.model_class, batch_size=a.batch_size, max_batch_tokens=a.max_batch_tokens
+        )
         convs = [messages(call_of(it)) for it in calls]
         ids = [it["id"] for it in calls]
         cache = a.out.with_name(a.out.stem + ".cache")  # one file per finished sample index, reused on a rerun

@@ -68,6 +68,7 @@ class Runner:
         dtype: str = "bfloat16",
         device_map: str = "auto",
         batch_size: int = 16,
+        max_batch_tokens: int | None = None,
         max_new_tokens: int = 96,
         answer_prefix: str = INKLING_ANSWER_PREFIX,
         stops: tuple = INKLING_STOPS,
@@ -82,7 +83,7 @@ class Runner:
         if adapter:
             self.model = PeftModel.from_pretrained(self.model, adapter)
         self.model.eval()
-        self.batch_size, self.max_new_tokens = batch_size, max_new_tokens
+        self.batch_size, self.max_batch_tokens, self.max_new_tokens = batch_size, max_batch_tokens, max_new_tokens
         self.answer_prefix, self.reasoning_effort = answer_prefix, reasoning_effort
         self.stop_ids = [self.tok.convert_tokens_to_ids(s) for s in stops]
         if any(i is None or i == self.tok.unk_token_id for i in self.stop_ids):
@@ -93,13 +94,32 @@ class Runner:
         kw = {} if self.reasoning_effort is None else {"reasoning_effort": self.reasoning_effort}
         return self.tok.apply_chat_template(msgs, tokenize=False, **kw) + self.answer_prefix
 
+    def batches(self, lengths: list) -> list:
+        """Prompt indices in length order, cut into batches of at most batch_size rows and, with max_batch_tokens, at
+        most that many padded prompt tokens (rows x longest prompt). The budget bounds the prefill's activation
+        memory, which grows with the padded tokens; sorting also cuts the padding."""
+        out: list = []
+        for k in sorted(range(len(lengths)), key=lengths.__getitem__):
+            if (
+                out
+                and len(out[-1]) < self.batch_size
+                and (not self.max_batch_tokens or (len(out[-1]) + 1) * lengths[k] <= self.max_batch_tokens)
+            ):
+                out[-1].append(k)
+            else:
+                out.append([k])
+        return out
+
     @torch.no_grad()
     def generate(self, conversations: list, seed: int, temperature: float = 0.7) -> list:
-        outs: list = []
-        for i in range(0, len(conversations), self.batch_size):
-            prompts = [self.render(m) for m in conversations[i : i + self.batch_size]]
-            enc = self.tok(prompts, return_tensors="pt", padding=True, add_special_tokens=False).to(self.model.device)
-            torch.manual_seed(seed * 1_000_003 + i)
+        """One Output per conversation, in input order."""
+        prompts = [self.render(m) for m in conversations]
+        lengths = [len(ids) for ids in self.tok(prompts, add_special_tokens=False)["input_ids"]]
+        outs: list = [None] * len(prompts)
+        for b, idx in enumerate(self.batches(lengths)):
+            enc = self.tok([prompts[k] for k in idx], return_tensors="pt", padding=True, add_special_tokens=False)
+            enc = enc.to(self.model.device)
+            torch.manual_seed(seed * 1_000_003 + b)
             gen = self.model.generate(
                 **enc,
                 max_new_tokens=self.max_new_tokens,
@@ -109,18 +129,16 @@ class Runner:
                 eos_token_id=self.stop_ids,
                 pad_token_id=self.tok.pad_token_id,
             )
-            for row in gen[:, enc["input_ids"].shape[1] :].tolist():
+            for k, row in zip(idx, gen[:, enc["input_ids"].shape[1] :].tolist(), strict=True):
                 ids = []
                 for t in row:
                     if t in self.stop_ids or t == self.tok.pad_token_id:
                         break
                     ids.append(t)
-                outs.append(
-                    Output(
-                        text=self.tok.decode(ids, skip_special_tokens=True),
-                        n_tokens=len(ids),
-                        leak_tokens=self._leak_tokens(ids),
-                    )
+                outs[k] = Output(
+                    text=self.tok.decode(ids, skip_special_tokens=True),
+                    n_tokens=len(ids),
+                    leak_tokens=self._leak_tokens(ids),
                 )
         return outs
 

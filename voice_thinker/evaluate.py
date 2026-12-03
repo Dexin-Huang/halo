@@ -73,6 +73,12 @@ def main() -> None:
     ap.add_argument("--seeds", type=int, nargs="+", default=[0, 1, 2])
     ap.add_argument("--temperature", type=float, default=0.7)
     ap.add_argument("--batch-size", type=int, default=16)
+    ap.add_argument(
+        "--max-batch-tokens",
+        type=int,
+        default=None,
+        help="cap on padded prompt tokens per batch (bounds prefill memory; 49152 fits an H200 at batch 64)",
+    )
     ap.add_argument("--limit", type=int, default=None, help="first N items only (smoke runs)")
     ap.add_argument("--regression", action="store_true")
     ap.add_argument("--out", type=Path, required=True)
@@ -86,7 +92,7 @@ def main() -> None:
     a = ap.parse_args()
 
     items = read_items(a.items)[: a.limit]
-    runner = Runner(a.model, a.adapter, a.model_class, batch_size=a.batch_size)
+    runner = Runner(a.model, a.adapter, a.model_class, batch_size=a.batch_size, max_batch_tokens=a.max_batch_tokens)
     report, records = score(runner, items, a.seeds, a.temperature, Similarity(), a.cache)
     report.update(
         model=a.model, adapter=a.adapter, items=a.items, n_items=len(items), seeds=a.seeds, temperature=a.temperature

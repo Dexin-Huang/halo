@@ -6,11 +6,12 @@ import sys
 from pathlib import Path
 
 import pytest
+import torch
 from test_voice_thinker import PIVOT, STABLE, dialogue
 
 from voice_thinker import expand, grpo_data
 from voice_thinker.protocol import partial_output
-from voice_thinker.runner import Output, generate_cached
+from voice_thinker.runner import Output, Runner, generate_cached
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -35,6 +36,55 @@ def test_generate_cached_reuses_a_finished_seed_and_refuses_other_items(tmp_path
     assert runner.calls == 2
     with pytest.raises(ValueError):
         generate_cached(runner, convs, ["x", "z"], 1, 0.7, tmp_path)
+
+
+class Encoding(dict):
+    def to(self, device):
+        return self
+
+
+class LengthTokenizer:
+    """Each character is one token whose id is the prompt's length; decode names the first id."""
+
+    pad_token_id = 0
+
+    def apply_chat_template(self, msgs, tokenize, **kw):
+        return msgs[0]
+
+    def __call__(self, prompts, return_tensors=None, padding=False, add_special_tokens=False):
+        ids = [[len(p)] * len(p) for p in prompts]
+        if return_tensors:
+            width = max(map(len, ids))
+            ids = torch.tensor([[0] * (width - len(r)) + r for r in ids])
+        return Encoding(input_ids=ids)
+
+    def decode(self, ids, skip_special_tokens=True):
+        return str(ids[0])
+
+
+class EchoModel:
+    """Generates each row's own prompt-length id, then the stop token; records the padded shape of every batch."""
+
+    device = "cpu"
+
+    def __init__(self):
+        self.shapes = []
+
+    def generate(self, input_ids, eos_token_id, **kw):
+        self.shapes.append(tuple(input_ids.shape))
+        new = torch.stack([input_ids.max(dim=1).values, torch.full((len(input_ids),), eos_token_id[0])], dim=1)
+        return torch.cat([input_ids, new], dim=1)
+
+
+def test_runner_batches_by_length_within_the_token_budget_and_keeps_input_order():
+    r = Runner.__new__(Runner)
+    r.tok, r.model, r.answer_prefix, r.reasoning_effort = LengthTokenizer(), EchoModel(), "", None
+    r.batch_size, r.max_batch_tokens, r.max_new_tokens, r.stop_ids = 3, 12, 4, [999]
+    lengths = [5, 1, 4, 2, 6, 1, 3]
+    outs = r.generate([["x" * n] for n in lengths], seed=0)
+    assert [o.text for o in outs] == [str(n) for n in lengths]
+    assert all(rows <= 3 and rows * width <= 12 for rows, width in r.model.shapes)
+    assert sum(rows for rows, _ in r.model.shapes) == len(lengths)
 
 
 class ExactSim:
