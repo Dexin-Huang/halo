@@ -12,14 +12,14 @@ problems in <out>.rejects.jsonl; a seed in either file is not retried, so reruns
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
-import threading
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
 from .schema import Dialogue, turn_from_teacher
 from .seeds import Seed, load_or_fetch
-from .teacher import Client, Plan, TeacherError, extract_json, plan_for, prompt_for
+from .teacher import EARLY_TAIL, Client, Plan, TeacherError, extract_json, plan_for, prompt_for
 
 SEED_POOL = 10_000   # seeds fetched once for every split; the splits take disjoint hash buckets of it
 
@@ -46,6 +46,8 @@ def check(raw: dict, plan: Plan) -> tuple[list, list[str]]:
             problems.append(f"turn {i + 1}: pivot {turn.is_pivot}, plan {i in plan.pivots}")
         if i in plan.cues and not turn.cues:
             problems.append(f"turn {i + 1}: planned cue missing")
+        if i in plan.early and len(turn.words) - turn.info < EARLY_TAIL:
+            problems.append(f"turn {i + 1}: early turn with {len(turn.words) - turn.info} words after [INFO]")
         parsed.append(turn)
     return parsed, problems
 
@@ -65,6 +67,7 @@ def one(client: Client, seed: Seed, split: str, attempts: int) -> tuple[Dialogue
             return Dialogue(id=f"{seed.source}-{seed.id}", split=split, seed_source=seed.source, seed_id=seed.id,
                             teacher=f"{client.provider}:{client.model}", turns=turns), log
         log["attempts"].append(problems)
+        log["last_raw"] = raw
     return None, log
 
 
@@ -87,10 +90,13 @@ def main() -> None:
     ap.add_argument("--out", type=Path)
     ap.add_argument("--workers", type=int, default=16)
     ap.add_argument("--attempts", type=int, default=2)
+    ap.add_argument("--budget-usd", type=float, default=None, help="stop starting dialogues once this is spent")
     ap.add_argument("--dry-run", action="store_true", help="print the first prompt and exit")
     a = ap.parse_args()
 
     pool = [s for s in load_or_fetch(a.seeds, SEED_POOL) if s.split == a.split]
+    # Hash order mixes the sources, so any prefix of a run (the pilot) has the planned source shares.
+    pool.sort(key=lambda s: hashlib.sha256(dialogue_id(s).encode()).hexdigest())
     if a.dry_run:
         print(prompt_for(pool[0], plan_for(pool[0])))
         return
@@ -102,32 +108,38 @@ def main() -> None:
     need = a.n - len(kept_ids)
     todo = [s for s in pool if dialogue_id(s) not in tried]
     client = Client(a.provider, a.model, a.temperature, extra_body=a.extra_body)
-    lock, kept, n_rej = threading.Lock(), 0, 0
+    kept, n_rej = 0, 0
     a.out.parent.mkdir(parents=True, exist_ok=True)
+
+    def may_start() -> bool:
+        under_budget = a.budget_usd is None or client.usage["cost_usd"] < a.budget_usd
+        return under_budget and kept + len(futures) < need and len(futures) < a.workers
+
     with open(a.out, "a") as fo, open(rejects, "a") as fr, ThreadPoolExecutor(a.workers) as ex:
-        it = iter(todo)
-        futures = {ex.submit(one, client, s, a.split, a.attempts) for s in [next(it) for _ in range(min(a.workers,
-                                                                                                         len(todo)))]}
-        while futures and kept < need:
+        it, futures = iter(todo), set()
+        while True:
+            while may_start():
+                s = next(it, None)
+                if s is None:
+                    break
+                futures.add(ex.submit(one, client, s, a.split, a.attempts))
+            if not futures:
+                break
             fut = next(as_completed(futures))
             futures.remove(fut)
             d, log = fut.result()
-            with lock:
-                if d is not None and kept < need:
-                    fo.write(json.dumps(d.to_json(), ensure_ascii=False) + "\n")
-                    fo.flush()
-                    kept += 1
-                elif d is None:
-                    fr.write(json.dumps(log, ensure_ascii=False) + "\n")
-                    fr.flush()
-                    n_rej += 1
-            nxt = next(it, None)
-            if nxt is not None and kept + len(futures) < need:
-                futures.add(ex.submit(one, client, nxt, a.split, a.attempts))
-        for f in futures:
-            f.cancel()
-    print(json.dumps(dict(split=a.split, kept_now=kept, rejected_now=n_rej, total=len(kept_ids) + kept,
-                          wanted=a.n, seeds_left=len(todo) - kept - n_rej)))
+            # Every finished dialogue is written, so no paid call is thrown away.
+            if d is not None:
+                fo.write(json.dumps(d.to_json(), ensure_ascii=False) + "\n")
+                fo.flush()
+                kept += 1
+            else:
+                fr.write(json.dumps(log, ensure_ascii=False) + "\n")
+                fr.flush()
+                n_rej += 1
+    u = client.usage
+    print(json.dumps(dict(split=a.split, kept_now=kept, rejected_now=n_rej, total=len(kept_ids) + kept, wanted=a.n,
+                          usage=u, usd_per_kept=round(u["cost_usd"] / kept, 5) if kept else None)))
 
 
 if __name__ == "__main__":

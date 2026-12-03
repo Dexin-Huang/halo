@@ -53,6 +53,8 @@ def test_plan_compliance():
     assert problems == []
     _, problems = check({"turns": [STABLE, PIVOT]}, Plan(2, pivots=(0,), cues=(1,)))
     assert any("pivot" in p for p in problems) and any("cue" in p for p in problems)
+    _, problems = check({"turns": [STABLE, PIVOT]}, Plan(2, pivots=(1,), cues=(0,), early=(0,)))
+    assert problems == ["turn 1: early turn with 2 words after [INFO]"]
 
 
 def test_labels_follow_markers():

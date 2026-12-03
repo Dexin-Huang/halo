@@ -13,8 +13,10 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import random
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 from dataclasses import asdict, dataclass
@@ -22,6 +24,7 @@ from pathlib import Path
 
 ROWS_API = "https://datasets-server.huggingface.co/rows"
 PAGE = 100
+PACE_S = 1.0       # seconds between datasets-server pages
 
 
 @dataclass(frozen=True)
@@ -62,16 +65,27 @@ class Seed:
         return next(name for name, r in BUCKETS.items() if b in r)
 
 
-def _get(params: dict, tries: int = 5) -> dict:
+def _get(params: dict, tries: int = 8) -> dict:
+    """One rows page; anonymous datasets-server calls are rate-limited, so pace them and honour Retry-After."""
     url = f"{ROWS_API}?{urllib.parse.urlencode(params)}"
+    req = urllib.request.Request(url)
+    token = os.environ.get("HF_TOKEN")
+    if token:
+        req.add_header("Authorization", f"Bearer {token}")
     for i in range(tries):
         try:
-            with urllib.request.urlopen(url, timeout=60) as r:
-                return json.load(r)
-        except Exception:
+            with urllib.request.urlopen(req, timeout=60) as r:
+                out = json.load(r)
+            time.sleep(PACE_S)
+            return out
+        except urllib.error.HTTPError as e:
+            if e.code not in (429, 500, 502, 503, 504) or i == tries - 1:
+                raise
+            time.sleep(float(e.headers.get("Retry-After") or min(120, 5 * 2 ** i)))
+        except (urllib.error.URLError, TimeoutError):
             if i == tries - 1:
                 raise
-            time.sleep(2 ** i)
+            time.sleep(min(120, 5 * 2 ** i))
     raise AssertionError("unreachable")
 
 
