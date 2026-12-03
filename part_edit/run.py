@@ -78,13 +78,26 @@ def _general_rows(cfg: Config, n: int, offset: int) -> list:
 
 
 def _task_rows(cfg: Config) -> tuple[list, list]:
+    """task_fit and task_val thinker calls from disjoint dialogues (a row id starts with its dialogue id), in a
+    seeded random order of dialogues."""
     with open(cfg.task_rows) as f:
         rows = [json.loads(line) for line in f if line.strip()]
-    rows = [r["messages"] for r in rows if r.get("call") in ("partial", "final")]
-    g = torch.Generator().manual_seed(cfg.seed)
-    order = torch.randperm(len(rows), generator=g).tolist()
-    pick = [rows[i] for i in order[: cfg.task_fit + cfg.task_val]]
-    return pick[: cfg.task_fit], pick[cfg.task_fit:]
+    by_dialogue: dict = {}
+    for r in rows:
+        if r.get("call") in ("partial", "final"):
+            by_dialogue.setdefault(r["id"].split("/")[0], []).append(r["messages"])
+    names = sorted(by_dialogue)
+    order = torch.randperm(len(names), generator=torch.Generator().manual_seed(cfg.seed)).tolist()
+    fit: list = []
+    val: list = []
+    for i in order:
+        if len(fit) < cfg.task_fit:
+            fit += by_dialogue[names[i]]
+        elif len(val) < cfg.task_val:
+            val += by_dialogue[names[i]]
+    if len(fit) < cfg.task_fit or len(val) < cfg.task_val:
+        raise ValueError(f"{cfg.task_rows} holds too few thinker calls for {cfg.task_fit} + {cfg.task_val}")
+    return fit[: cfg.task_fit], val[: cfg.task_val]
 
 
 def run(cfg: Config) -> dict:

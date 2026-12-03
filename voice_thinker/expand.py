@@ -22,10 +22,12 @@ from .protocol import AGENT, USER, Call, final_output, messages, partial_output
 from .schema import Dialogue, UserTurn
 
 REACT_WINDOW = 2          # a cue counts as "just said" for this many words
-START_FRAC, STEP = 0.3, 2  # eval snapshots: from 30% of the turn, every 2 words, plus the full turn
+START_FRAC = 0.3          # snapshots start at 30% of the turn
+TAIL_OFFSETS = (0, 1, 3, 5, 7, 9, 11)   # eval: words before the end, ~every 2 words over the last 12 (2.5 words/s)
+COARSE_STEP = 4           # eval: every 4 words before that
 HISTORY_TURNS = 6          # most recent history entries shown
 MISMATCH_SHARE = 0.10
-TRAIN_PARTIALS = 3
+TRAIN_PARTIALS = 2
 
 
 def _rng(*key) -> random.Random:
@@ -48,8 +50,17 @@ def partial_label(turn: UserTurn, k: int) -> tuple[str, str, str | None]:
 
 
 def snapshot_positions(n: int) -> list[int]:
+    """Eval snapshots: every 4 words from 30% of the turn, then the last 12 words at the TAIL_OFFSETS, so lead
+    times near the 1 s target are resolved (n - 3 words is 1.2 s)."""
     start = max(1, math.ceil(START_FRAC * n))
-    return sorted(set(range(start, n + 1, STEP)) | {n})
+    tail = {n - o for o in TAIL_OFFSETS if n - o >= start}
+    coarse = set(range(start, max(start, n - max(TAIL_OFFSETS)), COARSE_STEP))
+    return sorted(tail | coarse)
+
+
+def every_position(n: int) -> list[int]:
+    """Training snapshots may fall after any word from 30% of the turn on."""
+    return list(range(max(1, math.ceil(START_FRAC * n)), n + 1))
 
 
 def history(d: Dialogue, i: int) -> tuple:
@@ -76,7 +87,7 @@ def _other_reply(pool: list[str], d: Dialogue, i: int) -> str | None:
     return _rng(d.id, i, "other").choice(cands) if cands else None
 
 
-def eval_items(dialogues: list[Dialogue]) -> list[dict]:
+def eval_items(dialogues: list[Dialogue], positions=snapshot_positions) -> list[dict]:
     pool = [t.reply for d in dialogues for t in d.turns]
     items = []
     for d in dialogues:
@@ -85,7 +96,7 @@ def eval_items(dialogues: list[Dialogue]) -> list[dict]:
             words = t.words
             n = len(words)
             base = dict(dialogue_id=d.id, turn=i, history=h, n_words=n, pivot=t.is_pivot, reply=t.reply)
-            for k in snapshot_positions(n):
+            for k in positions(n):
                 kind, filler, draft = partial_label(t, k)
                 items.append(dict(base, id=f"{d.id}/{i}/p{k}", call="partial", k=k,
                                   transcript=" ".join(words[:k]),
@@ -109,22 +120,24 @@ def target_of(item: dict) -> str:
 
 
 def train_rows(dialogues: list[Dialogue]) -> list[dict]:
-    """Per user turn: its final call and up to TRAIN_PARTIALS partial calls, covering a wait, a draft and a reaction
-    when the turn has them."""
+    """Per user turn: its final call and TRAIN_PARTIALS partial calls drawn from every word position: a reaction
+    when the turn has one, then the leak kinds in a seeded random order."""
     rows = []
-    for item_group in _by_turn(eval_items(dialogues)).values():
+    for item_group in _by_turn(eval_items(dialogues, every_position)).values():
         partials = [it for it in item_group if it["call"] == "partial"]
         final = [it for it in item_group if it["call"] == "final"]
         rng = _rng(item_group[0]["dialogue_id"], item_group[0]["turn"], "train")
+        kinds = ["about_to_speak", "still_thinking"]
+        rng.shuffle(kinds)
         chosen: list[dict] = []
-        for want in ("still_thinking", "about_to_speak", "reacting"):
-            cands = [it for it in partials if it["label"]["kind"] == want and it not in chosen]
-            if cands:
+        for want in ["reacting", *kinds]:
+            cands = [it for it in partials if it["label"]["kind"] == want]
+            if cands and len(chosen) < TRAIN_PARTIALS:
                 chosen.append(rng.choice(cands))
         rest = [it for it in partials if it not in chosen]
         rng.shuffle(rest)
         chosen += rest[: max(0, TRAIN_PARTIALS - len(chosen))]
-        for it in chosen[:TRAIN_PARTIALS] + final:
+        for it in chosen + final:
             rows.append(dict(id=it["id"], call=it["call"], reasoning_effort="none",
                              messages=messages(call_of(it), target_of(it))))
     return rows

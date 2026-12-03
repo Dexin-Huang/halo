@@ -138,7 +138,9 @@ def test_metrics_on_oracle_and_on_silence():
     m = metrics.compute(oracle, sims)
     assert m["format_validity"] == m["leak_f1"] == m["decision_ba"] == m["early_draft_agreement"] == 1.0
     s = dialogue().turns[0]
-    assert m["lead_time_median_s"] == pytest.approx((len(s.words) - s.info) / metrics.WORDS_PER_SECOND)
+    n = len(s.words)
+    first_due = min(k for k in expand.snapshot_positions(n) if k >= s.info)    # the oracle's first draft
+    assert m["lead_time_median_s"] == pytest.approx((n - first_due) / metrics.WORDS_PER_SECOND)
     silent = [_record(it, "") for it in items]
     m0 = metrics.compute(silent, {})
     assert m0["thinker_score"] == 0.0 and m0["lead_time_share_1s"] == 0.0
@@ -160,3 +162,18 @@ def test_dialogue_json_round_trip():
 def test_extract_json_tolerates_fences():
     assert extract_json('```json\n{"turns": []}\n```') == {"turns": []}
     assert extract_json('Here you go: {"turns": [1]} thanks') == {"turns": [1]}
+
+
+def test_check_pass_moves_info_and_unpivots_bad_pivots():
+    from voice_thinker.verify import apply, render
+
+    d = dialogue()
+    assert "HEARD: so um i just got back" in render(d) and "PRE_REPLY: That sounds lovely" in render(d)
+    kept, info = apply(d, [{"a": False, "b": None}, {"a": True, "b": True}])
+    assert info == {"moved": 1, "unpivoted": 0} and kept.turns[0].info == len(kept.turns[0].words)
+    assert kept.turns[1] == d.turns[1]
+    kept, info = apply(d, [{"a": True, "b": None}, {"a": True, "b": False}])
+    assert info == {"moved": 0, "unpivoted": 1} and not kept.turns[1].is_pivot
+    assert expand.eval_items([kept])[-1]["label"]["decision"] == "commit"
+    with pytest.raises(ValueError):
+        apply(d, [{"a": True}])
