@@ -15,11 +15,15 @@ from __future__ import annotations
 import argparse
 import json
 import random
+import sys
 from pathlib import Path
 
+from .evaluate import read_items
 from .expand import call_of
 from .protocol import messages, parse
 from .rewards import pairs, reward
+from .runner import Runner, generate_cached
+from .similarity import Similarity
 
 FINAL_SHARE = 0.4
 
@@ -31,7 +35,7 @@ def choose_calls(items: list, n: int, seed: int = 0) -> list:
     partials = [it for it in items if it["call"] == "partial"]
     rng.shuffle(finals)
     rng.shuffle(partials)
-    finals.sort(key=lambda it: it["label"]["case"] == "stable")      # stable sort keeps the shuffle within a case
+    finals.sort(key=lambda it: it["label"]["case"] == "stable")  # stable sort keeps the shuffle within a case
     nf = min(len(finals), round(n * FINAL_SHARE))
     return finals[:nf] + partials[: n - nf]
 
@@ -52,9 +56,16 @@ def build_rows(items: list, samples: list, sim) -> tuple[list, dict]:
             flat += 1
             continue
         kept += 1
-        rows.append(dict(id=it["id"], prompt=messages(call_of(it)), reasoning_effort="none",
-                         completions=[[{"role": "assistant", "content": o}] for o in outs], rewards=rs))
-    return rows, dict(groups=len(scored), kept=kept, flat_dropped=flat)
+        rows.append(
+            {
+                "id": it["id"],
+                "prompt": messages(call_of(it)),
+                "reasoning_effort": "none",
+                "completions": [[{"role": "assistant", "content": o}] for o in outs],
+                "rewards": rs,
+            }
+        )
+    return rows, {"groups": len(scored), "kept": kept, "flat_dropped": flat}
 
 
 def main() -> None:
@@ -76,26 +87,20 @@ def main() -> None:
     r.add_argument("--out", type=Path, required=True)
     a = ap.parse_args()
 
-    from .evaluate import read_items
-
     items = read_items(str(a.items))
     if a.cmd == "sample":
-        from .runner import Runner, generate_cached
-
         calls = choose_calls(items, a.n_calls)
         runner = Runner(a.model, a.adapter, a.model_class, batch_size=a.batch_size)
         convs = [messages(call_of(it)) for it in calls]
         ids = [it["id"] for it in calls]
-        cache = a.out.with_name(a.out.stem + ".cache")     # one file per finished sample index, reused on a rerun
+        cache = a.out.with_name(a.out.stem + ".cache")  # one file per finished sample index, reused on a rerun
         outs = [generate_cached(runner, convs, ids, j, a.temperature, cache) for j in range(a.k)]
         a.out.parent.mkdir(parents=True, exist_ok=True)
         with open(a.out, "w") as f:
             for i, it in enumerate(calls):
-                f.write(json.dumps(dict(id=it["id"], outputs=[outs[j][i].text for j in range(a.k)])) + "\n")
-        print(json.dumps(dict(calls=len(calls), k=a.k, out=str(a.out))))
+                f.write(json.dumps({"id": it["id"], "outputs": [outs[j][i].text for j in range(a.k)]}) + "\n")
+        sys.stdout.write(json.dumps({"calls": len(calls), "k": a.k, "out": str(a.out)}) + "\n")
         return
-    from .similarity import Similarity
-
     with open(a.samples) as f:
         samples = [json.loads(line) for line in f if line.strip()]
     rows, stats = build_rows(items, samples, Similarity())
@@ -103,7 +108,7 @@ def main() -> None:
     with open(a.out, "w") as f:
         for row in rows:
             f.write(json.dumps(row, ensure_ascii=False) + "\n")
-    print(json.dumps(dict(stats, out=str(a.out))))
+    sys.stdout.write(json.dumps(dict(stats, out=str(a.out))) + "\n")
 
 
 if __name__ == "__main__":

@@ -7,7 +7,7 @@ ENCODER = "sentence-transformers/all-MiniLM-L6-v2"
 
 class Similarity:
     def __init__(self, model: str = ENCODER, device: str | None = None):
-        from sentence_transformers import SentenceTransformer
+        from sentence_transformers import SentenceTransformer  # noqa: PLC0415 — absent from the CPU test venv
 
         self.model = SentenceTransformer(model, device=device)
 
@@ -22,4 +22,4 @@ class Similarity:
 
     def table(self, pairs) -> dict:
         pairs = sorted(pairs)
-        return dict(zip(pairs, self(pairs)))
+        return dict(zip(pairs, self(pairs), strict=True))

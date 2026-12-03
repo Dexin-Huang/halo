@@ -12,12 +12,12 @@ from __future__ import annotations
 import random
 import statistics
 from collections import defaultdict
-from typing import Callable
+from collections.abc import Callable
 
 from .protocol import LEAK_KINDS
 from .spoken import spoken_score
 
-WORDS_PER_SECOND = 2.5          # 150 words per minute
+WORDS_PER_SECOND = 2.5  # 150 words per minute
 USABLE_SIM_LATE, USABLE_SIM_REF = 0.80, 0.50
 LEAK_TOKEN_BUDGET = 8
 HEADLINE = ("format_validity", "spoken_style", "leak_f1", "decision_ba", "early_draft_agreement")
@@ -49,9 +49,9 @@ def macro_f1(truth: list, pred: list, classes=LEAK_KINDS) -> float:
     """Macro-F1 over the classes present in truth (an absent class would add a free 1.0)."""
     f1s = []
     for c in (c for c in classes if c in truth):
-        tp = sum(t == c and p == c for t, p in zip(truth, pred))
-        fp = sum(t != c and p == c for t, p in zip(truth, pred))
-        fn = sum(t == c and p != c for t, p in zip(truth, pred))
+        tp = sum(t == c and p == c for t, p in zip(truth, pred, strict=True))
+        fp = sum(t != c and p == c for t, p in zip(truth, pred, strict=True))
+        fn = sum(t == c and p != c for t, p in zip(truth, pred, strict=True))
         f1s.append(2 * tp / (2 * tp + fp + fn))
     return _mean(f1s)
 
@@ -90,21 +90,31 @@ def compute(records: list, sims: dict) -> dict:
     final = [r for r in records if r["item"]["call"] == "final"]
     valid = [r for r in records if r["parsed"].valid]
     replies = [r["parsed"].reply for r in valid if r["parsed"].reply]
-    m = dict(
-        n_records=len(records),
-        format_validity=_mean(r["parsed"].valid for r in records),
-        spoken_style=_mean(spoken_score(x) for x in replies),
-        leak_f1=macro_f1([r["item"]["label"]["kind"] for r in partial],
-                         [r["parsed"].kind if r["parsed"].valid else None for r in partial]),
-        decision_ba=balanced_accuracy([r["item"]["label"]["decision"] for r in final],
-                                      [_decision(r["parsed"]) for r in final]),
-        leak_in_budget=_mean(r["leak_tokens"] is not None and r["leak_tokens"] <= LEAK_TOKEN_BUDGET
-                             for r in partial if r["parsed"].valid),
-        premature_draft_rate=_mean(r["parsed"].valid and r["parsed"].draft is not None
-                                   for r in partial if r["item"]["label"]["draft"] is None),
-        draft_when_due=_mean(r["parsed"].valid and r["parsed"].draft is not None
-                             for r in partial if r["item"]["label"]["draft"] is not None),
-    )
+    m = {
+        "n_records": len(records),
+        "format_validity": _mean(r["parsed"].valid for r in records),
+        "spoken_style": _mean(spoken_score(x) for x in replies),
+        "leak_f1": macro_f1(
+            [r["item"]["label"]["kind"] for r in partial],
+            [r["parsed"].kind if r["parsed"].valid else None for r in partial],
+        ),
+        "decision_ba": balanced_accuracy(
+            [r["item"]["label"]["decision"] for r in final], [_decision(r["parsed"]) for r in final]
+        ),
+        "leak_in_budget": _mean(
+            r["leak_tokens"] is not None and r["leak_tokens"] <= LEAK_TOKEN_BUDGET
+            for r in partial
+            if r["parsed"].valid
+        ),
+        "premature_draft_rate": _mean(
+            r["parsed"].valid and r["parsed"].draft is not None for r in partial if r["item"]["label"]["draft"] is None
+        ),
+        "draft_when_due": _mean(
+            r["parsed"].valid and r["parsed"].draft is not None
+            for r in partial
+            if r["item"]["label"]["draft"] is not None
+        ),
+    }
     eda, leads, relevance = [], [], []
     for g in _turns(records).values():
         ps = g["partials"]
@@ -121,9 +131,13 @@ def compute(records: list, sims: dict) -> dict:
                 lead = (n - k) / WORDS_PER_SECOND
                 break
         leads.append(lead)
-    m.update(early_draft_agreement=_mean(eda), reply_relevance=_mean(relevance),
-             lead_time_median_s=statistics.median(leads) if leads else 0.0,
-             lead_time_share_1s=_mean(x >= 1.0 for x in leads), stable_turns=len(leads))
+    m.update(
+        early_draft_agreement=_mean(eda),
+        reply_relevance=_mean(relevance),
+        lead_time_median_s=statistics.median(leads) if leads else 0.0,
+        lead_time_share_1s=_mean(x >= 1.0 for x in leads),
+        stable_turns=len(leads),
+    )
     m["thinker_score"] = _mean(m[k] for k in HEADLINE)
     return m
 

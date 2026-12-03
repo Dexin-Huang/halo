@@ -14,6 +14,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import sys
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
@@ -21,7 +22,7 @@ from .schema import Dialogue, turn_from_teacher
 from .seeds import Seed, load_or_fetch
 from .teacher import EARLY_TAIL, Client, Plan, TeacherError, extract_json, plan_for, prompt_for
 
-SEED_POOL = 10_000   # seeds fetched once for every split; the splits take disjoint hash buckets of it
+SEED_POOL = 10_000  # seeds fetched once for every split; the splits take disjoint hash buckets of it
 
 
 def dialogue_id(seed: Seed) -> str:
@@ -55,7 +56,7 @@ def check(raw: dict, plan: Plan) -> tuple[list, list[str]]:
 def one(client: Client, seed: Seed, split: str, attempts: int) -> tuple[Dialogue | None, dict]:
     plan = plan_for(seed)
     prompt = prompt_for(seed, plan)
-    log: dict = dict(id=dialogue_id(seed), attempts=[])
+    log: dict = {"id": dialogue_id(seed), "attempts": []}
     for _ in range(attempts):
         try:
             raw = extract_json(client.complete(prompt))
@@ -64,8 +65,14 @@ def one(client: Client, seed: Seed, split: str, attempts: int) -> tuple[Dialogue
             continue
         turns, problems = check(raw, plan)
         if not problems:
-            return Dialogue(id=f"{seed.source}-{seed.id}", split=split, seed_source=seed.source, seed_id=seed.id,
-                            teacher=f"{client.provider}:{client.model}", turns=turns), log
+            return Dialogue(
+                id=f"{seed.source}-{seed.id}",
+                split=split,
+                seed_source=seed.source,
+                seed_id=seed.id,
+                teacher=f"{client.provider}:{client.model}",
+                turns=turns,
+            ), log
         log["attempts"].append(problems)
         log["last_raw"] = raw
     return None, log
@@ -98,7 +105,7 @@ def main() -> None:
     # Hash order mixes the sources, so any prefix of a run (the pilot) has the planned source shares.
     pool.sort(key=lambda s: hashlib.sha256(dialogue_id(s).encode()).hexdigest())
     if a.dry_run:
-        print(prompt_for(pool[0], plan_for(pool[0])))
+        sys.stdout.write(prompt_for(pool[0], plan_for(pool[0])) + "\n")
         return
     if a.out is None:
         ap.error("--out is required unless --dry-run")
@@ -138,8 +145,20 @@ def main() -> None:
                 fr.flush()
                 n_rej += 1
     u = client.usage
-    print(json.dumps(dict(split=a.split, kept_now=kept, rejected_now=n_rej, total=len(kept_ids) + kept, wanted=a.n,
-                          usage=u, usd_per_kept=round(u["cost_usd"] / kept, 5) if kept else None)))
+    sys.stdout.write(
+        json.dumps(
+            {
+                "split": a.split,
+                "kept_now": kept,
+                "rejected_now": n_rej,
+                "total": len(kept_ids) + kept,
+                "wanted": a.n,
+                "usage": u,
+                "usd_per_kept": round(u["cost_usd"] / kept, 5) if kept else None,
+            }
+        )
+        + "\n"
+    )
 
 
 if __name__ == "__main__":

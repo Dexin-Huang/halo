@@ -12,6 +12,9 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 
 import torch
+import transformers
+from peft import PeftModel
+from transformers import AutoTokenizer
 
 INKLING_ANSWER_PREFIX = "<|message_model|><|content_text|>"
 INKLING_STOPS = ("<|end_message|>", "<|content_model_end_sampling|>")
@@ -21,11 +24,10 @@ INKLING_STOPS = ("<|end_message|>", "<|content_model_end_sampling|>")
 class Output:
     text: str
     n_tokens: int
-    leak_tokens: int | None     # generated tokens up to and including the leak tag's close, if it closes
+    leak_tokens: int | None  # generated tokens up to and including the leak tag's close, if it closes
 
 
-def generate_cached(runner, conversations: list, ids: list, seed: int, temperature: float,
-                    cache: Path | None) -> list:
+def generate_cached(runner, conversations: list, ids: list, seed: int, temperature: float, cache: Path | None) -> list:
     """runner.generate for one seed, kept in cache/seed{seed}.jsonl so a restarted host reuses a finished seed. A cache
     file written for other items is refused, not reused."""
     path = None if cache is None else Path(cache) / f"seed{seed}.jsonl"
@@ -38,42 +40,46 @@ def generate_cached(runner, conversations: list, ids: list, seed: int, temperatu
     if path is not None:
         path.parent.mkdir(parents=True, exist_ok=True)
         tmp = path.with_suffix(".tmp")
-        tmp.write_text("".join(json.dumps(dict(id=i, **asdict(o))) + "\n" for i, o in zip(ids, outs)))
+        tmp.write_text("".join(json.dumps(dict(id=i, **asdict(o))) + "\n" for i, o in zip(ids, outs, strict=True)))
         tmp.replace(path)
     return outs
 
 
-def load_model(name: str, dtype: str = "bfloat16", device_map: str = "auto", model_class: str | None = None,
-               **kwargs):
+def load_model(name: str, dtype: str = "bfloat16", device_map: str = "auto", model_class: str | None = None, **kwargs):
     """The checkpoint's own architecture (config.architectures[0]) unless a transformers class is named. Inkling 2
     Mini declares Inkling2LoopForConditionalGeneration, which AutoModelForCausalLM does not map. kwargs go to
     from_pretrained."""
-    import transformers
-
     if model_class is None:
         archs = transformers.AutoConfig.from_pretrained(name).architectures or []
         if not archs:
             raise ValueError(f"{name} declares no architecture; pass a model class")
         model_class = archs[0]
-    return getattr(transformers, model_class).from_pretrained(name, dtype=getattr(torch, dtype),
-                                                               device_map=device_map, **kwargs)
+    return getattr(transformers, model_class).from_pretrained(
+        name, dtype=getattr(torch, dtype), device_map=device_map, **kwargs
+    )
 
 
 class Runner:
-    def __init__(self, model: str, adapter: str | None = None, model_class: str | None = None,
-                 dtype: str = "bfloat16", device_map: str = "auto", batch_size: int = 16, max_new_tokens: int = 96,
-                 answer_prefix: str = INKLING_ANSWER_PREFIX, stops: tuple = INKLING_STOPS,
-                 reasoning_effort: str | None = "none", load_kwargs: dict | None = None):
-        from transformers import AutoTokenizer
-
+    def __init__(
+        self,
+        model: str,
+        adapter: str | None = None,
+        model_class: str | None = None,
+        dtype: str = "bfloat16",
+        device_map: str = "auto",
+        batch_size: int = 16,
+        max_new_tokens: int = 96,
+        answer_prefix: str = INKLING_ANSWER_PREFIX,
+        stops: tuple = INKLING_STOPS,
+        reasoning_effort: str | None = "none",
+        load_kwargs: dict | None = None,
+    ):
         self.tok = AutoTokenizer.from_pretrained(model)
         if self.tok.pad_token is None:
             raise ValueError("the tokenizer names no pad token")
         self.tok.padding_side = "left"
         self.model = load_model(model, dtype, device_map, model_class, **(load_kwargs or {}))
         if adapter:
-            from peft import PeftModel
-
             self.model = PeftModel.from_pretrained(self.model, adapter)
         self.model.eval()
         self.batch_size, self.max_new_tokens = batch_size, max_new_tokens
@@ -91,21 +97,31 @@ class Runner:
     def generate(self, conversations: list, seed: int, temperature: float = 0.7) -> list:
         outs: list = []
         for i in range(0, len(conversations), self.batch_size):
-            prompts = [self.render(m) for m in conversations[i:i + self.batch_size]]
-            enc = self.tok(prompts, return_tensors="pt", padding=True, add_special_tokens=False).to(
-                self.model.device)
+            prompts = [self.render(m) for m in conversations[i : i + self.batch_size]]
+            enc = self.tok(prompts, return_tensors="pt", padding=True, add_special_tokens=False).to(self.model.device)
             torch.manual_seed(seed * 1_000_003 + i)
-            gen = self.model.generate(**enc, max_new_tokens=self.max_new_tokens, do_sample=temperature > 0,
-                                      temperature=temperature if temperature > 0 else None, top_p=1.0,
-                                      eos_token_id=self.stop_ids, pad_token_id=self.tok.pad_token_id)
-            for row in gen[:, enc["input_ids"].shape[1]:].tolist():
+            gen = self.model.generate(
+                **enc,
+                max_new_tokens=self.max_new_tokens,
+                do_sample=temperature > 0,
+                temperature=temperature if temperature > 0 else None,
+                top_p=1.0,
+                eos_token_id=self.stop_ids,
+                pad_token_id=self.tok.pad_token_id,
+            )
+            for row in gen[:, enc["input_ids"].shape[1] :].tolist():
                 ids = []
                 for t in row:
                     if t in self.stop_ids or t == self.tok.pad_token_id:
                         break
                     ids.append(t)
-                outs.append(Output(text=self.tok.decode(ids, skip_special_tokens=True), n_tokens=len(ids),
-                                   leak_tokens=self._leak_tokens(ids)))
+                outs.append(
+                    Output(
+                        text=self.tok.decode(ids, skip_special_tokens=True),
+                        n_tokens=len(ids),
+                        leak_tokens=self._leak_tokens(ids),
+                    )
+                )
         return outs
 
     def _leak_tokens(self, ids: list) -> int | None:

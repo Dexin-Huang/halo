@@ -18,6 +18,7 @@ from __future__ import annotations
 import argparse
 import dataclasses
 import json
+import sys
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -47,9 +48,12 @@ def render(d: Dialogue) -> str:
     parts = []
     for i, t in enumerate(d.turns, 1):
         w = t.words
-        lines = [f"Turn {i}{' (pivot)' if t.is_pivot else ''}",
-                 f"HEARD: {' '.join(w[: t.info])}", f"REST: {' '.join(w[t.info:]) or '(nothing)'}",
-                 f"REPLY: {t.reply}"]
+        lines = [
+            f"Turn {i}{' (pivot)' if t.is_pivot else ''}",
+            f"HEARD: {' '.join(w[: t.info])}",
+            f"REST: {' '.join(w[t.info :]) or '(nothing)'}",
+            f"REPLY: {t.reply}",
+        ]
         if t.is_pivot:
             lines += [f"BEFORE: {' '.join(w[: t.pivot])}", f"PRE_REPLY: {t.pre_pivot_reply}"]
         parts.append("\n".join(lines))
@@ -62,7 +66,7 @@ def apply(d: Dialogue, verdicts: list) -> tuple[Dialogue, dict]:
         raise ValueError(f"{len(verdicts)} verdicts for {len(d.turns)} turns")
     turns: list[UserTurn] = []
     moved = unpivoted = 0
-    for t, v in zip(d.turns, verdicts):
+    for t, v in zip(d.turns, verdicts, strict=True):
         if t.is_pivot and v.get("b") is not True:
             t = dataclasses.replace(t, pivot=None, pre_info=None, pre_pivot_reply=None)
             unpivoted += 1
@@ -70,7 +74,7 @@ def apply(d: Dialogue, verdicts: list) -> tuple[Dialogue, dict]:
             t = dataclasses.replace(t, info=len(t.words))
             moved += 1
         turns.append(t)
-    return dataclasses.replace(d, turns=turns), dict(moved=moved, unpivoted=unpivoted)
+    return dataclasses.replace(d, turns=turns), {"moved": moved, "unpivoted": unpivoted}
 
 
 def check_one(client: Client, d: Dialogue, attempts: int = 2) -> tuple[Dialogue | None, dict]:
@@ -81,7 +85,7 @@ def check_one(client: Client, d: Dialogue, attempts: int = 2) -> tuple[Dialogue 
             return apply(d, verdicts if isinstance(verdicts, list) else [])
         except (TeacherError, ValueError) as e:
             err = f"{type(e).__name__}: {e}"
-    return None, dict(reason="checker", error=err)
+    return None, {"reason": "checker", "error": err}
 
 
 def main() -> None:
@@ -105,19 +109,19 @@ def main() -> None:
     todo = [d for d in dialogues if d.id not in done]
     client = Client(a.provider, a.model, temperature=0.0, extra_body=a.extra_body)
     a.out.parent.mkdir(parents=True, exist_ok=True)
-    stats = dict(kept=0, rejected=0, moved_info=0, unpivoted=0, reasons={})
+    stats = {"kept": 0, "rejected": 0, "moved_info": 0, "unpivoted": 0, "reasons": {}}
     with open(a.out, "a") as fo, open(rejects, "a") as fr, ThreadPoolExecutor(a.workers) as ex:
         pending = []
         for d in todo:
             if a.budget_usd is not None and client.usage["cost_usd"] >= a.budget_usd:
                 break
             pending.append((d, ex.submit(check_one, client, d)))
-            if len(pending) >= a.workers * 4:                 # bounded look-ahead so the budget check bites
+            if len(pending) >= a.workers * 4:  # bounded look-ahead so the budget check bites
                 _drain(pending[: a.workers], fo, fr, stats)
-                pending = pending[a.workers:]
+                pending = pending[a.workers :]
         _drain(pending, fo, fr, stats)
     u = client.usage
-    print(json.dumps(dict(stats, input=len(dialogues), already_done=len(done), usage=u)))
+    sys.stdout.write(json.dumps(dict(stats, input=len(dialogues), already_done=len(done), usage=u)) + "\n")
 
 
 def _drain(pending: list, fo, fr, stats: dict) -> None:

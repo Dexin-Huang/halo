@@ -16,8 +16,8 @@ from __future__ import annotations
 from .spoken import spoken_score
 
 PENALTY_FROM, PENALTY_PER_WORD = 35, 0.05
-W_PARTIAL = dict(spoken=0.30, leak=0.25, decision=0.25, sim=0.20)
-W_FINAL = dict(spoken=0.30, decision=0.50, sim=0.20)
+W_PARTIAL = {"spoken": 0.30, "leak": 0.25, "decision": 0.25, "sim": 0.20}
+W_FINAL = {"spoken": 0.30, "decision": 0.50, "sim": 0.20}
 
 
 def label_reply(item: dict) -> str | None:
@@ -37,11 +37,11 @@ def reward(item: dict, parsed, sims: dict) -> tuple[float, dict]:
     reply = parsed.reply if parsed.valid else None
     penalty = PENALTY_PER_WORD * max(0, len((reply or "").split()) - PENALTY_FROM)
     if not parsed.valid:
-        return -penalty, dict(valid=0.0)
+        return -penalty, {"valid": 0.0}
     want = label_reply(item)
     decision = (reply is None) == (want is None)
     sim = (1.0 if want is None else sims[(reply, want)]) if decision else 0.0
-    terms = dict(valid=1.0, spoken=spoken_score(reply) if reply else 1.0, decision=float(decision), sim=sim)
+    terms = {"valid": 1.0, "spoken": spoken_score(reply) if reply else 1.0, "decision": float(decision), "sim": sim}
     if final:
         w = W_FINAL
     else:

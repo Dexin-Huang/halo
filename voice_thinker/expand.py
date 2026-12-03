@@ -16,16 +16,17 @@ import hashlib
 import json
 import math
 import random
+import sys
 from pathlib import Path
 
 from .protocol import AGENT, USER, Call, final_output, messages, partial_output
 from .schema import Dialogue, UserTurn
 
-REACT_WINDOW = 2          # a cue counts as "just said" for this many words
-START_FRAC = 0.3          # snapshots start at 30% of the turn
-TAIL_OFFSETS = (0, 1, 3, 5, 7, 9, 11)   # eval: words before the end, ~every 2 words over the last 12 (2.5 words/s)
-COARSE_STEP = 4           # eval: every 4 words before that
-HISTORY_TURNS = 6          # most recent history entries shown
+REACT_WINDOW = 2  # a cue counts as "just said" for this many words
+START_FRAC = 0.3  # snapshots start at 30% of the turn
+TAIL_OFFSETS = (0, 1, 3, 5, 7, 9, 11)  # eval: words before the end, ~every 2 words over the last 12 (2.5 words/s)
+COARSE_STEP = 4  # eval: every 4 words before that
+HISTORY_TURNS = 6  # most recent history entries shown
 MISMATCH_SHARE = 0.10
 TRAIN_PARTIALS = 2
 
@@ -95,21 +96,41 @@ def eval_items(dialogues: list[Dialogue], positions=snapshot_positions) -> list[
             h = [list(x) for x in history(d, i)]
             words = t.words
             n = len(words)
-            base = dict(dialogue_id=d.id, turn=i, history=h, n_words=n, pivot=t.is_pivot, reply=t.reply)
+            base = {"dialogue_id": d.id, "turn": i, "history": h, "n_words": n, "pivot": t.is_pivot, "reply": t.reply}
             for k in positions(n):
                 kind, filler, draft = partial_label(t, k)
-                items.append(dict(base, id=f"{d.id}/{i}/p{k}", call="partial", k=k,
-                                  transcript=" ".join(words[:k]),
-                                  label=dict(kind=kind, filler=filler, draft=draft)))
+                items.append(
+                    dict(
+                        base,
+                        id=f"{d.id}/{i}/p{k}",
+                        call="partial",
+                        k=k,
+                        transcript=" ".join(words[:k]),
+                        label={"kind": kind, "filler": filler, "draft": draft},
+                    )
+                )
             last, revise, case = final_case(d, i, _other_reply(pool, d, i))
-            items.append(dict(base, id=f"{d.id}/{i}/final", call="final", k=n, transcript=t.text, last_draft=last,
-                              label=dict(decision="commit" if revise is None else "revise", revise=revise, case=case)))
+            items.append(
+                dict(
+                    base,
+                    id=f"{d.id}/{i}/final",
+                    call="final",
+                    k=n,
+                    transcript=t.text,
+                    last_draft=last,
+                    label={"decision": "commit" if revise is None else "revise", "revise": revise, "case": case},
+                )
+            )
     return items
 
 
 def call_of(item: dict) -> Call:
-    return Call(history=tuple(tuple(x) for x in item["history"]), transcript=item["transcript"],
-                final=item["call"] == "final", last_draft=item.get("last_draft"))
+    return Call(
+        history=tuple(tuple(x) for x in item["history"]),
+        transcript=item["transcript"],
+        final=item["call"] == "final",
+        last_draft=item.get("last_draft"),
+    )
 
 
 def target_of(item: dict) -> str:
@@ -138,8 +159,14 @@ def train_rows(dialogues: list[Dialogue]) -> list[dict]:
         rng.shuffle(rest)
         chosen += rest[: max(0, TRAIN_PARTIALS - len(chosen))]
         for it in chosen + final:
-            rows.append(dict(id=it["id"], call=it["call"], reasoning_effort="none",
-                             messages=messages(call_of(it), target_of(it))))
+            rows.append(
+                {
+                    "id": it["id"],
+                    "call": it["call"],
+                    "reasoning_effort": "none",
+                    "messages": messages(call_of(it), target_of(it)),
+                }
+            )
     return rows
 
 
@@ -169,12 +196,9 @@ def main() -> None:
     ap.add_argument("--kind", choices=("train", "eval"), required=True)
     a = ap.parse_args()
     ds = read_dialogues(a.dialogues)
-    if a.kind == "train":
-        rows = train_rows(ds)
-    else:
-        rows = eval_items(ds)
+    rows = train_rows(ds) if a.kind == "train" else eval_items(ds)
     write_jsonl(a.out, rows)
-    print(json.dumps({"dialogues": len(ds), "rows": len(rows), "out": str(a.out)}))
+    sys.stdout.write(json.dumps({"dialogues": len(ds), "rows": len(rows), "out": str(a.out)}) + "\n")
 
 
 if __name__ == "__main__":

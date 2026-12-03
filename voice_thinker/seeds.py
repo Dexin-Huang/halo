@@ -24,7 +24,7 @@ from pathlib import Path
 
 ROWS_API = "https://datasets-server.huggingface.co/rows"
 PAGE = 100
-PACE_S = 1.0       # seconds between datasets-server pages
+PACE_S = 1.0  # seconds between datasets-server pages
 
 
 @dataclass(frozen=True)
@@ -32,8 +32,8 @@ class Source:
     name: str
     dataset: str
     split: str
-    rows: int          # rows in the split (datasets-server /size, 2026-12-03)
-    share: float       # share of seeds drawn from this source
+    rows: int  # rows in the split (datasets-server /size, 2026-12-03)
+    share: float  # share of seeds drawn from this source
 
     def text(self, row: dict) -> str | None:
         if self.name == "soda":
@@ -81,11 +81,11 @@ def _get(params: dict, tries: int = 8) -> dict:
         except urllib.error.HTTPError as e:
             if e.code not in (429, 500, 502, 503, 504) or i == tries - 1:
                 raise
-            time.sleep(float(e.headers.get("Retry-After") or min(120, 5 * 2 ** i)))
+            time.sleep(float(e.headers.get("Retry-After") or min(120, 5 * 2**i)))
         except (urllib.error.URLError, TimeoutError):
             if i == tries - 1:
                 raise
-            time.sleep(min(120, 5 * 2 ** i))
+            time.sleep(min(120, 5 * 2**i))
     raise AssertionError("unreachable")
 
 
@@ -98,7 +98,9 @@ def fetch(source: Source, n: int, seed: int = 0) -> list[Seed]:
     for off in pages:
         if len(out) >= n:
             break
-        data = _get(dict(dataset=source.dataset, config="default", split=source.split, offset=off, length=PAGE))
+        data = _get(
+            {"dataset": source.dataset, "config": "default", "split": source.split, "offset": off, "length": PAGE}
+        )
         for r in data.get("rows", []):
             text = source.text(r["row"])
             if text:

@@ -9,13 +9,19 @@ from voice_thinker.protocol import Call, final_output, parse, partial_output, re
 from voice_thinker.schema import Dialogue, turn_from_teacher
 from voice_thinker.spoken import spoken_failures, spoken_score
 from voice_thinker.teacher import Plan, extract_json
+from voice_thinker.verify import apply, render
 
-STABLE = {"user": "so um i just got back from the vet and [CUE:oh no] my cat has to get surgery [INFO] next week",
-          "reply": "Oh no, I'm sorry. How is she doing right now?", "pre_pivot_reply": None}
-PIVOT = {"user": "i'm flying out to see my sister [PREINFO] on friday and i'm so excited [PIVOT] but actually she "
-                 "just called and cancelled the whole [INFO] thing",
-         "reply": "Oh, that's disappointing. Did she say why?",
-         "pre_pivot_reply": "That sounds lovely, have a great trip!"}
+STABLE = {
+    "user": "so um i just got back from the vet and [CUE:oh no] my cat has to get surgery [INFO] next week",
+    "reply": "Oh no, I'm sorry. How is she doing right now?",
+    "pre_pivot_reply": None,
+}
+PIVOT = {
+    "user": "i'm flying out to see my sister [PREINFO] on friday and i'm so excited [PIVOT] but actually she "
+    "just called and cancelled the whole [INFO] thing",
+    "reply": "Oh, that's disappointing. Did she say why?",
+    "pre_pivot_reply": "That sounds lovely, have a great trip!",
+}
 
 
 def dialogue(id_="d1", turns=(STABLE, PIVOT)) -> Dialogue:
@@ -37,12 +43,15 @@ def test_markers_parse_to_word_positions():
     assert (p.pre_info, p.pivot, p.info, len(p.words)) == (7, 13, 22, 23)
 
 
-@pytest.mark.parametrize("bad, why", [
-    (dict(STABLE, user=STABLE["user"].replace(" [INFO]", "")), "[INFO]"),
-    (dict(STABLE, reply="Here are options: (1) rest; (2) surgery"), "reply"),
-    (dict(PIVOT, pre_pivot_reply=None), "pivot"),
-    (dict(STABLE, user=STABLE["user"] + " [NOTE]"), "unknown marker"),
-])
+@pytest.mark.parametrize(
+    "bad, why",
+    [
+        (dict(STABLE, user=STABLE["user"].replace(" [INFO]", "")), "[INFO]"),
+        (dict(STABLE, reply="Here are options: (1) rest; (2) surgery"), "reply"),
+        (dict(PIVOT, pre_pivot_reply=None), "pivot"),
+        (dict(STABLE, user=STABLE["user"] + " [NOTE]"), "unknown marker"),
+    ],
+)
 def test_invalid_teacher_turns_are_rejected(bad, why):
     turn, problems = turn_from_teacher(bad)
     assert turn is None and any(why in p for p in problems)
@@ -63,9 +72,9 @@ def test_labels_follow_markers():
     assert expand.partial_label(s, s.info - 1)[2] is None
     assert expand.partial_label(s, s.info) == ("about_to_speak", "", s.reply)
     assert expand.partial_label(s, 10) == ("reacting", "oh no", None)
-    assert expand.partial_label(s, 12)[0] == "still_thinking"         # the cue is 2 words back: no longer reacting
+    assert expand.partial_label(s, 12)[0] == "still_thinking"  # the cue is 2 words back: no longer reacting
     assert expand.partial_label(p, p.pre_info)[2] == p.pre_pivot_reply
-    assert expand.partial_label(p, p.pivot)[2] is None                 # the late clause has started, reply unclear
+    assert expand.partial_label(p, p.pivot)[2] is None  # the late clause has started, reply unclear
     assert expand.partial_label(p, p.info)[2] == p.reply
 
 
@@ -97,8 +106,12 @@ def test_parser_is_strict():
     assert parse(partial_output("still_thinking", None), final=False).draft is None
     assert parse(final_output(None), final=True).commit
     assert parse(final_output("New reply."), final=True).revise == "New reply."
-    for bad in ["Sure! <draft>hi</draft>", '<leak kind="happy"></leak><wait/>', "<commit/> and more",
-                '<leak kind="reacting"></leak><draft></draft>']:
+    for bad in [
+        "Sure! <draft>hi</draft>",
+        '<leak kind="happy"></leak><wait/>',
+        "<commit/> and more",
+        '<leak kind="reacting"></leak><draft></draft>',
+    ]:
         assert not parse(bad, final=False).valid and not parse(bad, final=True).valid
     with pytest.raises(ValueError):
         render_user(Call(history=(), transcript="hi", final=True))
@@ -107,7 +120,11 @@ def test_parser_is_strict():
 def test_spoken_rules():
     assert spoken_score("Oh no, I'm sorry. How is she doing?") == 1.0
     assert set(spoken_failures("**Tips:**\n- rest 2 days (see www.vet.com)")) >= {
-        "no_markup", "no_links_emoji_symbols", "no_parentheses_semicolons", "numbers_as_words"}
+        "no_markup",
+        "no_links_emoji_symbols",
+        "no_parentheses_semicolons",
+        "numbers_as_words",
+    }
     assert "short" in spoken_failures("word " * 41)
     assert spoken_score("") == 0.0
 
@@ -121,14 +138,16 @@ def test_reward_orders_outputs_sensibly():
     waits = parse(partial_output("still_thinking", None), False)
     prose = parse("Here is a detailed answer about cats.", False)
     sims = {(it["label"]["draft"], it["label"]["draft"]): 1.0}
-    r = {name: rewards.reward(it, p, sims)[0] for name, p in
-         dict(good=good, wrong_kind=wrong_kind, waits=waits, prose=prose).items()}
+    r = {
+        name: rewards.reward(it, p, sims)[0]
+        for name, p in {"good": good, "wrong_kind": wrong_kind, "waits": waits, "prose": prose}.items()
+    }
     assert r["good"] == pytest.approx(1.0)
     assert r["good"] > r["wrong_kind"] > r["waits"] > r["prose"] == 0.0
 
 
 def _record(it, text, seed=0, leak_tokens=4):
-    return dict(item=it, seed=seed, parsed=parse(text, it["call"] == "final"), leak_tokens=leak_tokens)
+    return {"item": it, "seed": seed, "parsed": parse(text, it["call"] == "final"), "leak_tokens": leak_tokens}
 
 
 def test_metrics_on_oracle_and_on_silence():
@@ -139,7 +158,7 @@ def test_metrics_on_oracle_and_on_silence():
     assert m["format_validity"] == m["leak_f1"] == m["decision_ba"] == m["early_draft_agreement"] == 1.0
     s = dialogue().turns[0]
     n = len(s.words)
-    first_due = min(k for k in expand.snapshot_positions(n) if k >= s.info)    # the oracle's first draft
+    first_due = min(k for k in expand.snapshot_positions(n) if k >= s.info)  # the oracle's first draft
     assert m["lead_time_median_s"] == pytest.approx((n - first_due) / metrics.WORDS_PER_SECOND)
     silent = [_record(it, "") for it in items]
     m0 = metrics.compute(silent, {})
@@ -165,8 +184,6 @@ def test_extract_json_tolerates_fences():
 
 
 def test_check_pass_moves_info_and_unpivots_bad_pivots():
-    from voice_thinker.verify import apply, render
-
     d = dialogue()
     assert "HEARD: so um i just got back" in render(d) and "PRE_REPLY: That sounds lovely" in render(d)
     kept, info = apply(d, [{"a": False, "b": None}, {"a": True, "b": True}])

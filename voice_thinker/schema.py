@@ -29,7 +29,7 @@ class UserTurn:
     text: str
     info: int
     reply: str
-    cues: tuple = ()                    # ((position, filler), ...)
+    cues: tuple = ()  # ((position, filler), ...)
     pivot: int | None = None
     pre_info: int | None = None
     pre_pivot_reply: str | None = None
@@ -50,7 +50,7 @@ class Dialogue:
     seed_source: str
     seed_id: str
     teacher: str
-    turns: list = field(default_factory=list)   # [UserTurn]; the agent's reply to turn i is turns[i].reply
+    turns: list = field(default_factory=list)  # [UserTurn]; the agent's reply to turn i is turns[i].reply
 
     def to_json(self) -> dict:
         d = asdict(self)
@@ -69,7 +69,7 @@ def parse_marked(marked: str) -> tuple[str, dict]:
     marks: dict = {"cues": [], "INFO": [], "PIVOT": [], "PREINFO": []}
     pos = 0
     for i, chunk in enumerate(_MARK.split(marked)):
-        if i % 2:                                  # re.split puts each captured marker at an odd index
+        if i % 2:  # re.split puts each captured marker at an odd index
             if chunk.startswith("CUE:"):
                 marks["cues"].append((pos, " ".join(chunk[4:].split())))
             else:
@@ -120,5 +120,12 @@ def turn_from_teacher(raw: dict) -> tuple[UserTurn | None, list[str]]:
             problems.append(f"{name} contains brackets")
     if problems:
         return None, problems
-    return UserTurn(text=text, info=info, reply=" ".join(reply.split()), cues=tuple(m["cues"]), pivot=pivot,
-                    pre_info=pre_info, pre_pivot_reply=" ".join(pre.split()) if pivot is not None else None), []
+    return UserTurn(
+        text=text,
+        info=info,
+        reply=" ".join(reply.split()),
+        cues=tuple(m["cues"]),
+        pivot=pivot,
+        pre_info=pre_info,
+        pre_pivot_reply=" ".join(pre.split()) if pivot is not None else None,
+    ), []

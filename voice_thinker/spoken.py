@@ -10,8 +10,9 @@ MAX_WORDS, MAX_SENTENCES, MAX_MEAN_SENTENCE = 40, 3, 18
 _MARKUP = re.compile(r"[*#`|_]|^\s*(?:[-•]|\d+[.)])\s", re.M)
 _LINK = re.compile(r"https?://|www\.|\b\w+\.(?:com|org|net|io|ai)\b", re.I)
 _SYMBOL = re.compile(r"[%&@$€£+=/\\~^{}\[\]<>]")
-_BOILERPLATE = re.compile(r"\bas an ai\b|\bi'?m an ai\b|\blanguage model\b|\bi am an ai\b|\bi don'?t have feelings\b",
-                          re.I)
+_BOILERPLATE = re.compile(
+    r"\bas an ai\b|\bi'?m an ai\b|\blanguage model\b|\bi am an ai\b|\bi don'?t have feelings\b", re.I
+)
 _SENTENCE_END = re.compile(r"[.!?]+(?:\s+|$)")
 
 

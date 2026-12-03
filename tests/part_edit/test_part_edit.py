@@ -5,6 +5,7 @@ import json
 
 import pytest
 import torch
+from peft import PeftModel
 from transformers import LlamaConfig, LlamaForCausalLM
 
 from part_edit import core
@@ -15,9 +16,16 @@ PART = "model.layers.1.self_attn.o_proj"
 
 def tiny(seed=0, layers=3):
     torch.manual_seed(seed)
-    cfg = LlamaConfig(vocab_size=96, hidden_size=32, intermediate_size=64, num_hidden_layers=layers,
-                      num_attention_heads=4, num_key_value_heads=2, max_position_embeddings=64,
-                      attn_implementation="eager")
+    cfg = LlamaConfig(
+        vocab_size=96,
+        hidden_size=32,
+        intermediate_size=64,
+        num_hidden_layers=layers,
+        num_attention_heads=4,
+        num_key_value_heads=2,
+        max_position_embeddings=64,
+        attn_implementation="eager",
+    )
     return LlamaForCausalLM(cfg).double().eval().requires_grad_(False)
 
 
@@ -26,11 +34,14 @@ def rows(n, t=24, seed=1, pad=True):
     ids = torch.randint(0, 96, (n, t), generator=g)
     att = torch.ones_like(ids)
     if pad:
-        att[0, -5:] = 0                     # right padding on one row
+        att[0, -5:] = 0  # right padding on one row
     lm = torch.zeros_like(ids)
-    lm[:, t // 2:] = 1
+    lm[:, t // 2 :] = 1
     lm = lm * att
-    return [dict(input_ids=ids[i:i + 4], attention_mask=att[i:i + 4], loss_mask=lm[i:i + 4]) for i in range(0, n, 4)]
+    return [
+        {"input_ids": ids[i : i + 4], "attention_mask": att[i : i + 4], "loss_mask": lm[i : i + 4]}
+        for i in range(0, n, 4)
+    ]
 
 
 def test_suffix_gradient_is_the_directional_derivative():
@@ -39,7 +50,7 @@ def test_suffix_gradient_is_the_directional_derivative():
     b = rows(4)[0]
     x, h, g, v = core.task_gradient(site, [b])[0]
     u = torch.randn_like(h) * v[..., None]
-    eps = 1e-4                                      # Llama's RMSNorm computes in fp32 even in an fp64 model
+    eps = 1e-4  # Llama's RMSNorm computes in fp32 even in an fp64 model
 
     def loss_at(s):
         logits, _ = site.forward(b, replace=lambda xx: torch.nn.functional.linear(xx, site.module.weight) + s * u)
@@ -63,7 +74,7 @@ def test_dial_calibrates_the_target():
     grads = core.task_gradient(site, rows(8))
     a = core.calibrate(grads, metric, 0.01)
     gv = torch.cat([g[v] for _, _, g, v in grads]).double()
-    assert 0.5 * a ** 2 * float((gv * (gv @ metric.inv)).sum(-1).mean()) == pytest.approx(0.01)
+    assert 0.5 * a**2 * float((gv * (gv @ metric.inv)).sum(-1).mean()) == pytest.approx(0.01)
 
 
 def test_small_edit_gains_and_the_law_prices_its_collateral():
@@ -90,20 +101,18 @@ def test_small_edit_gains_and_the_law_prices_its_collateral():
     assert meas > 0 and 0.5 < meas / pred < 2.0, (meas, pred)
     assert core.task_loss(site, reference, task_fit) > core.task_loss(site, part, task_fit)
     assert core.collateral(site, reference, reference, gen_val) == 0.0
-    print(dict(pred=pred, measured=meas, val_gain=gain))
+    print({"pred": pred, "measured": meas, "val_gain": gain})
 
 
 def test_a_looped_part_is_refused():
     m = tiny(layers=3)
-    m.model.layers[2] = m.model.layers[1]           # the same layer runs twice per forward
+    m.model.layers[2] = m.model.layers[1]  # the same layer runs twice per forward
     with pytest.raises(RuntimeError, match="twice"):
         core.task_gradient(core.Site(m, PART), rows(4))
 
 
 def test_lora_export_reproduces_the_fitted_part(tmp_path):
-    from peft import PeftModel
-
-    m = tiny().float()                              # PEFT loads adapters into fp32 LoRA layers
+    m = tiny().float()  # PEFT loads adapters into fp32 LoRA layers
     site = core.Site(m, PART)
     part = core.trainable_copy(site.module)
     with torch.no_grad():

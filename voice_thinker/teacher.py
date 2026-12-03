@@ -22,17 +22,17 @@ PROVIDERS = {
     "nebius": ("https://api.tokenfactory.nebius.com/v1", "NEBIUS_API_KEY"),
     "openrouter": ("https://openrouter.ai/api/v1", "OPENROUTER_API_KEY"),
 }
-PROVIDER_BODY = {"openrouter": {"usage": {"include": True}}}   # makes OpenRouter report the charged cost
+PROVIDER_BODY = {"openrouter": {"usage": {"include": True}}}  # makes OpenRouter report the charged cost
 PIVOT_SHARE, CUE_SHARE, TURNS = 0.25, 0.5, (3, 5)
-EARLY_SHARE, EARLY_TAIL = 0.65, 6     # share of non-pivot turns that make their point early, and words after [INFO]
+EARLY_SHARE, EARLY_TAIL = 0.65, 6  # share of non-pivot turns that make their point early, and words after [INFO]
 
 
 @dataclass(frozen=True)
 class Plan:
     n_turns: int
-    pivots: tuple       # 0-based user-turn indices that must pivot
-    cues: tuple         # 0-based user-turn indices that must carry at least one [CUE:...]
-    early: tuple = ()   # 0-based non-pivot turns whose [INFO] must have at least EARLY_TAIL words after it
+    pivots: tuple  # 0-based user-turn indices that must pivot
+    cues: tuple  # 0-based user-turn indices that must carry at least one [CUE:...]
+    early: tuple = ()  # 0-based non-pivot turns whose [INFO] must have at least EARLY_TAIL words after it
 
 
 def plan_for(seed: Seed) -> Plan:
@@ -81,8 +81,16 @@ Answer with JSON only, no prose:
 def prompt_for(seed: Seed, plan: Plan) -> str:
     def one_based(ix):
         return ", ".join(str(i + 1) for i in ix) or "none"
-    return INSTRUCTIONS.format(n_turns=plan.n_turns, pivots=one_based(plan.pivots), cues=one_based(plan.cues),
-                               early=one_based(plan.early), tail=EARLY_TAIL, source=seed.source, text=seed.text)
+
+    return INSTRUCTIONS.format(
+        n_turns=plan.n_turns,
+        pivots=one_based(plan.pivots),
+        cues=one_based(plan.cues),
+        early=one_based(plan.early),
+        tail=EARLY_TAIL,
+        source=seed.source,
+        text=seed.text,
+    )
 
 
 class TeacherError(RuntimeError):
@@ -103,7 +111,7 @@ class Client:
             raise ValueError(f"unknown provider {self.provider!r}; one of {sorted(PROVIDERS)}")
         self.base_url, self.key_env = PROVIDERS[self.provider]
         self._lock = threading.Lock()
-        self.usage = dict(calls=0, prompt_tokens=0, completion_tokens=0, cost_usd=0.0)
+        self.usage = {"calls": 0, "prompt_tokens": 0, "completion_tokens": 0, "cost_usd": 0.0}
 
     def _record(self, usage: dict) -> None:
         """Accumulate a reply's usage; OpenRouter reports the charged cost in usage.cost."""
@@ -117,11 +125,19 @@ class Client:
         key = os.environ.get(self.key_env)
         if not key:
             raise TeacherError(f"{self.key_env} is not set")
-        body = dict(model=self.model, temperature=self.temperature, max_tokens=self.max_tokens,
-                    messages=[{"role": "user", "content": prompt}], **PROVIDER_BODY.get(self.provider, {}),
-                    **(self.extra_body or {}))
-        req = urllib.request.Request(f"{self.base_url}/chat/completions", data=json.dumps(body).encode(),
-                                     headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"})
+        body = dict(
+            model=self.model,
+            temperature=self.temperature,
+            max_tokens=self.max_tokens,
+            messages=[{"role": "user", "content": prompt}],
+            **PROVIDER_BODY.get(self.provider, {}),
+            **(self.extra_body or {}),
+        )
+        req = urllib.request.Request(
+            f"{self.base_url}/chat/completions",
+            data=json.dumps(body).encode(),
+            headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
+        )
         for i in range(tries):
             try:
                 with urllib.request.urlopen(req, timeout=self.timeout) as r:
@@ -134,7 +150,7 @@ class Client:
             except (urllib.error.URLError, TimeoutError, KeyError, json.JSONDecodeError) as e:
                 if i == tries - 1:
                     raise TeacherError(f"{type(e).__name__} from {self.provider}") from None
-            time.sleep(min(60, 2 ** i))
+            time.sleep(min(60, 2**i))
         raise AssertionError("unreachable")
 
 

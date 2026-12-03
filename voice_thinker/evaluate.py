@@ -14,41 +14,53 @@ from __future__ import annotations
 
 import argparse
 import json
+import sys
 import time
 from pathlib import Path
+
+from huggingface_hub import hf_hub_download
 
 from . import metrics
 from .expand import call_of
 from .protocol import messages, parse
+from .regression import run_all
+from .runner import Runner, generate_cached
+from .similarity import Similarity
 
 
 def read_items(spec: str) -> list:
     if spec.startswith("hf://datasets/"):
-        from huggingface_hub import hf_hub_download
-
-        owner, repo, filename = spec[len("hf://datasets/"):].split("/", 2)
+        owner, repo, filename = spec[len("hf://datasets/") :].split("/", 2)
         spec = hf_hub_download(f"{owner}/{repo}", filename, repo_type="dataset")
     with open(spec) as f:
         return [json.loads(line) for line in f if line.strip()]
 
 
 def score(runner, items: list, seeds: list, temperature: float, sim, cache: Path | None = None) -> tuple[dict, list]:
-    from .runner import generate_cached
-
     convs = [messages(call_of(it)) for it in items]
     ids = [it["id"] for it in items]
     records, t0 = [], time.time()
     for s in seeds:
-        for it, o in zip(items, generate_cached(runner, convs, ids, s, temperature, cache)):
-            records.append(dict(item=it, seed=s, parsed=parse(o.text, it["call"] == "final"),
-                                leak_tokens=o.leak_tokens, text=o.text))
+        for it, o in zip(items, generate_cached(runner, convs, ids, s, temperature, cache), strict=True):
+            records.append(
+                {
+                    "item": it,
+                    "seed": s,
+                    "parsed": parse(o.text, it["call"] == "final"),
+                    "leak_tokens": o.leak_tokens,
+                    "text": o.text,
+                }
+            )
     gen_s = time.time() - t0
     sims = sim.table(metrics.needed_pairs(records))
-    report = dict(metrics=metrics.compute(records, sims),
-                  ci95=metrics.bootstrap(records, sims, metrics.HEADLINE + ("thinker_score", "lead_time_median_s",
-                                                                             "lead_time_share_1s")),
-                  per_seed={s: metrics.compute([r for r in records if r["seed"] == s], sims) for s in seeds},
-                  generation_seconds=round(gen_s, 1))
+    report = {
+        "metrics": metrics.compute(records, sims),
+        "ci95": metrics.bootstrap(
+            records, sims, metrics.HEADLINE + ("thinker_score", "lead_time_median_s", "lead_time_share_1s")
+        ),
+        "per_seed": {s: metrics.compute([r for r in records if r["seed"] == s], sims) for s in seeds},
+        "generation_seconds": round(gen_s, 1),
+    }
     return report, records
 
 
@@ -65,31 +77,38 @@ def main() -> None:
     ap.add_argument("--regression", action="store_true")
     ap.add_argument("--out", type=Path, required=True)
     ap.add_argument("--outputs", type=Path, default=None, help="also write every raw output as JSONL")
-    ap.add_argument("--cache", type=Path, default=None,
-                    help="directory keeping each finished seed's outputs, reused when the command is rerun")
+    ap.add_argument(
+        "--cache",
+        type=Path,
+        default=None,
+        help="directory keeping each finished seed's outputs, reused when the command is rerun",
+    )
     a = ap.parse_args()
-
-    from .runner import Runner
-    from .similarity import Similarity
 
     items = read_items(a.items)[: a.limit]
     runner = Runner(a.model, a.adapter, a.model_class, batch_size=a.batch_size)
     report, records = score(runner, items, a.seeds, a.temperature, Similarity(), a.cache)
-    report.update(model=a.model, adapter=a.adapter, items=a.items, n_items=len(items), seeds=a.seeds,
-                  temperature=a.temperature)
+    report.update(
+        model=a.model, adapter=a.adapter, items=a.items, n_items=len(items), seeds=a.seeds, temperature=a.temperature
+    )
     if a.regression:
-        from .regression import run_all
-
         report["regression"] = run_all(runner)
     a.out.parent.mkdir(parents=True, exist_ok=True)
     a.out.write_text(json.dumps(report, indent=2))
     if a.outputs:
         with open(a.outputs, "w") as f:
             for r in records:
-                f.write(json.dumps(dict(id=r["item"]["id"], seed=r["seed"], text=r["text"])) + "\n")
+                f.write(json.dumps({"id": r["item"]["id"], "seed": r["seed"], "text": r["text"]}) + "\n")
     m = report["metrics"]
-    print(json.dumps({k: round(m[k], 4) for k in metrics.HEADLINE + ("thinker_score", "lead_time_median_s",
-                                                                       "lead_time_share_1s")}))
+    sys.stdout.write(
+        json.dumps(
+            {
+                k: round(m[k], 4)
+                for k in metrics.HEADLINE + ("thinker_score", "lead_time_median_s", "lead_time_share_1s")
+            }
+        )
+        + "\n"
+    )
 
 
 if __name__ == "__main__":

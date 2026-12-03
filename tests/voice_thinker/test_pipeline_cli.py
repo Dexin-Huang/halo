@@ -21,7 +21,9 @@ class CountingRunner:
 
     def generate(self, conversations, seed, temperature):
         self.calls += 1
-        return [Output(text=f"s{seed}-{i}", n_tokens=3, leak_tokens=None if i else 2) for i in range(len(conversations))]
+        return [
+            Output(text=f"s{seed}-{i}", n_tokens=3, leak_tokens=None if i else 2) for i in range(len(conversations))
+        ]
 
 
 def test_generate_cached_reuses_a_finished_seed_and_refuses_other_items(tmp_path):
@@ -43,14 +45,19 @@ class ExactSim:
 def test_build_writes_disjoint_splits(tmp_path):
     src = tmp_path / "dialogues"
     src.mkdir()
-    (src / "train.jsonl").write_text("\n".join(json.dumps(d.to_json()) for d in
-                                               [dialogue("t1"), dialogue("t2", (PIVOT,))]) + "\n")
+    (src / "train.jsonl").write_text(
+        "\n".join(json.dumps(d.to_json()) for d in [dialogue("t1"), dialogue("t2", (PIVOT,))]) + "\n"
+    )
     (src / "test.jsonl").write_text(json.dumps(dialogue("e1").to_json()) + "\n")
     out = tmp_path / "release"
-    subprocess.run([sys.executable, "-m", "voice_thinker.build", "--dialogues", str(src), "--out", str(out),
-                    "--no-replay"], check=True, cwd=ROOT, capture_output=True)
+    subprocess.run(
+        [sys.executable, "-m", "voice_thinker.build", "--dialogues", str(src), "--out", str(out), "--no-replay"],
+        check=True,
+        cwd=ROOT,
+        capture_output=True,
+    )
     stats = json.loads((out / "stats.json").read_text())
-    assert stats["splits"]["train"]["dialogues"] == 1            # t1 duplicates the test dialogue e1
+    assert stats["splits"]["train"]["dialogues"] == 1  # t1 duplicates the test dialogue e1
     assert stats["dropped_duplicates"] == [["train", "t1", "test:e1"]]
     rows = [json.loads(x) for x in (out / "sft" / "train.jsonl").read_text().splitlines()]
     assert rows and all(r["messages"][-1]["role"] == "assistant" for r in rows)
@@ -62,10 +69,12 @@ def test_grpo_rows_keep_informative_groups_only():
     due = next(it for it in items if it["call"] == "partial" and it["label"]["draft"] is not None)
     waiting = next(it for it in items if it["call"] == "partial" and it["label"]["draft"] is None)
     good = expand.target_of(due)
-    samples = [dict(id=due["id"], outputs=[good, partial_output("still_thinking", None), "nonsense"]),
-               dict(id=waiting["id"], outputs=["nonsense", "nonsense"])]
+    samples = [
+        {"id": due["id"], "outputs": [good, partial_output("still_thinking", None), "nonsense"]},
+        {"id": waiting["id"], "outputs": ["nonsense", "nonsense"]},
+    ]
     rows, stats = grpo_data.build_rows(items, samples, ExactSim())
-    assert stats == dict(groups=2, kept=1, flat_dropped=1)
+    assert stats == {"groups": 2, "kept": 1, "flat_dropped": 1}
     r = rows[0]
     assert r["rewards"][0] == max(r["rewards"]) and r["rewards"][2] == 0.0
     assert r["prompt"][-1]["role"] == "user" and r["completions"][0][0]["content"] == good

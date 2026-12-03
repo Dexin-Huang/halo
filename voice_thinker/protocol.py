@@ -69,10 +69,10 @@ class Parsed:
     final: bool
     kind: str | None = None
     filler: str = ""
-    draft: str | None = None          # partial: the draft text, None on <wait/>
+    draft: str | None = None  # partial: the draft text, None on <wait/>
     commit: bool = False
     revise: str | None = None
-    leak_end: int | None = None       # character offset where the leak tag closes (partial only)
+    leak_end: int | None = None  # character offset where the leak tag closes (partial only)
 
     @property
     def reply(self) -> str | None:
@@ -132,5 +132,11 @@ def parse(text: str, final: bool) -> Parsed:
         return Parsed(valid=False, final=False)
     draft = None if m["wait"] else m["draft"].strip()
     valid = m["wait"] is not None or bool(draft)
-    return Parsed(valid=valid, final=False, kind=m["kind"], filler=m["filler"].strip(), draft=draft or None,
-                  leak_end=_LEAK_OPEN_RE.match(text).end())
+    return Parsed(
+        valid=valid,
+        final=False,
+        kind=m["kind"],
+        filler=m["filler"].strip(),
+        draft=draft or None,
+        leak_end=_LEAK_OPEN_RE.match(text).end(),
+    )

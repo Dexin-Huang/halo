@@ -13,8 +13,11 @@ from __future__ import annotations
 
 import argparse
 import json
+import sys
 from collections import Counter
 from pathlib import Path
+
+from datasets import load_dataset
 
 from .dedup import dedup
 from .expand import eval_items, read_dialogues, train_rows, write_jsonl
@@ -26,12 +29,16 @@ REPLAY_SHARE = 0.15
 def replay_rows(n: int) -> list:
     """The first exchange (user, assistant) of the first n UltraChat train_sft conversations (MIT), streamed, with no
     thinker prompt. One exchange keeps the replay's token share near its row share."""
-    from datasets import load_dataset
-
     out = []
     for r in load_dataset("HuggingFaceH4/ultrachat_200k", split="train_sft", streaming=True):
-        out.append(dict(id=f"ultrachat-{r['prompt_id']}", call="replay", reasoning_effort="none",
-                        messages=r["messages"][:2]))
+        out.append(
+            {
+                "id": f"ultrachat-{r['prompt_id']}",
+                "call": "replay",
+                "reasoning_effort": "none",
+                "messages": r["messages"][:2],
+            }
+        )
         if len(out) >= n:
             break
     return out
@@ -40,10 +47,14 @@ def replay_rows(n: int) -> list:
 def stats(items: list) -> dict:
     partial = [it for it in items if it["call"] == "partial"]
     final = [it for it in items if it["call"] == "final"]
-    return dict(items=len(items), partial=len(partial), final=len(final),
-                leak=Counter(it["label"]["kind"] for it in partial),
-                wait=sum(it["label"]["draft"] is None for it in partial),
-                final_case=Counter(it["label"]["case"] for it in final))
+    return {
+        "items": len(items),
+        "partial": len(partial),
+        "final": len(final),
+        "leak": Counter(it["label"]["kind"] for it in partial),
+        "wait": sum(it["label"]["draft"] is None for it in partial),
+        "final_case": Counter(it["label"]["case"] for it in final),
+    }
 
 
 def main() -> None:
@@ -54,7 +65,7 @@ def main() -> None:
     a = ap.parse_args()
     splits = {s: read_dialogues(a.dialogues / f"{s}.jsonl") for s in SPLITS if (a.dialogues / f"{s}.jsonl").exists()}
     kept, dropped = dedup(splits)
-    report: dict = dict(dropped_duplicates=[list(x) for x in dropped], splits={})
+    report: dict = {"dropped_duplicates": [list(x) for x in dropped], "splits": {}}
     for name, ds in kept.items():
         write_jsonl(a.out / "dialogues" / f"{name}.jsonl", [d.to_json() for d in ds])
         items = eval_items(ds)
@@ -69,7 +80,9 @@ def main() -> None:
         else:
             write_jsonl(a.out / "eval" / f"{name}.jsonl", items)
     (a.out / "stats.json").write_text(json.dumps(report, indent=2, default=dict))
-    print(json.dumps({k: {kk: v[kk] for kk in ("dialogues", "items")} for k, v in report["splits"].items()}))
+    sys.stdout.write(
+        json.dumps({k: {kk: v[kk] for kk in ("dialogues", "items")} for k, v in report["splits"].items()}) + "\n"
+    )
 
 
 if __name__ == "__main__":

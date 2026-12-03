@@ -20,7 +20,7 @@ import torch
 import torch.nn.functional as F
 from torch import nn
 
-GAMMA = 1e-3          # ridge, times the mean eigenvalue of G
+GAMMA = 1e-3  # ridge, times the mean eigenvalue of G
 
 
 def _out0(out):
@@ -47,7 +47,7 @@ def call(part: nn.Module, x: torch.Tensor) -> torch.Tensor:
 
 def valid_positions(batch: dict) -> torch.Tensor:
     m = batch["attention_mask"].bool().clone()
-    first = m.int().argmax(1)                     # the first attended position of each row (left or right padding)
+    first = m.int().argmax(1)  # the first attended position of each row (left or right padding)
     m[torch.arange(m.shape[0]), first] = False
     return m
 
@@ -95,8 +95,9 @@ class Site:
             return _with0(out, h) if (leaf or replace is not None) else out
 
         with self._hook(fn) as calls:
-            logits = self.model(input_ids=batch["input_ids"], attention_mask=batch["attention_mask"],
-                                use_cache=False).logits
+            logits = self.model(
+                input_ids=batch["input_ids"], attention_mask=batch["attention_mask"], use_cache=False
+            ).logits
             cap["calls"] = calls["n"]
         return logits, cap
 

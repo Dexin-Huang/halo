@@ -21,7 +21,7 @@ def shingles(d: Dialogue) -> frozenset:
     w = _norm_words(d)
     if len(w) < NGRAM:
         return frozenset([" ".join(w)])
-    return frozenset(" ".join(w[i:i + NGRAM]) for i in range(len(w) - NGRAM + 1))
+    return frozenset(" ".join(w[i : i + NGRAM]) for i in range(len(w) - NGRAM + 1))
 
 
 def _h(s: str, salt: int) -> int:
@@ -47,7 +47,7 @@ class Index:
         sig = signature(sh)
         seen = set()
         for b in range(BANDS):
-            for other in self.buckets.get((b, sig[b * _ROWS:(b + 1) * _ROWS]), ()):
+            for other in self.buckets.get((b, sig[b * _ROWS : (b + 1) * _ROWS]), ()):
                 if other not in seen:
                     seen.add(other)
                     if jaccard(sh, self.sets[other]) >= THRESHOLD:
@@ -58,7 +58,7 @@ class Index:
         sig = signature(sh)
         self.sets[key] = sh
         for b in range(BANDS):
-            self.buckets.setdefault((b, sig[b * _ROWS:(b + 1) * _ROWS]), []).append(key)
+            self.buckets.setdefault((b, sig[b * _ROWS : (b + 1) * _ROWS]), []).append(key)
 
 
 def dedup(splits: dict) -> tuple[dict, list]:
