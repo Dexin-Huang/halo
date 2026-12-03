@@ -1,0 +1,61 @@
+# Inkling-2-Mini voice thinker, stage 2: offline GRPO on the SFT model's own samples, scored by voice_thinker.rewards.
+# No rollout engine serves Mini, so completions are sampled beforehand (voice_thinker.grpo_data sample) and scored
+# into Halo's offline rows (voice_thinker.grpo_data rows).
+# The policy is the SFT model merged into the base (halo run merge-peft-adapters); a new LoRA trains on top and is
+# folded into the SFT adapter afterwards, so the release is one adapter over the base.
+# Launch:
+#   halo launch grpo/offline examples/grpo/offline/inkling2/inkling2-mini-voice-thinker-offline-grpo.yaml -- --report_to=none
+# To check on the first GPU run: offline GRPO accepts reasoning_effort_field (else rows carry the default effort).
+
+# --- Model ---
+model_name_or_path: /mnt/halo/checkpoints/voice-thinker-sft-merged
+pad_token: "<|endoftext|>"
+moe_balancing: none
+
+# --- LoRA (the SFT targets) ---
+use_peft: true
+lora_r: 32
+lora_alpha: 64
+lora_dropout: 0.0
+lora_target_modules: '.*language_model\.layers\.\d+\.self_attn\.(q_proj|k_proj|v_proj|relative_position_bias|o_proj)\.linear'
+
+# --- Dataset: {"prompt", "completions", "rewards"}, one group per row ---
+dataset:
+- /mnt/halo/voice-thinker/grpo/rows.jsonl
+reasoning_effort_field: reasoning_effort
+test_size: 0.05
+
+# --- Offline GRPO ---
+loss_type: dapo
+advantage_method: quantile_norm
+kl_beta: 0.05
+initial_min_log_prob: -0.5
+
+# --- Training ---
+per_device_train_batch_size: 1
+per_device_eval_batch_size: 1
+num_train_epochs: 1.0
+gradient_accumulation_steps: 16
+gradient_checkpointing: true
+gradient_checkpointing_kwargs:
+  use_reentrant: true
+learning_rate: 5.0e-06
+lr_scheduler_type: cosine
+warmup_steps: 10
+seed: 0
+
+# --- Sequence lengths (a call's prompt is under 1k tokens, a completion under 100) ---
+max_prompt_length: 1536
+max_completion_length: 160
+
+# --- Output ---
+output_dir: /mnt/halo/checkpoints/voice-thinker-grpo
+save_steps: 50
+eval_strategy: steps
+eval_steps: 50
+save_total_limit: 2
+save_only_model: true
+logging_steps: 1
+logging_first_step: true
+remove_unused_columns: false
+dataloader_drop_last: true

@@ -1,0 +1,52 @@
+# Inkling-2-Mini as a voice-agent thinker: LoRA SFT on one GPU (H200), from inkling2-mini-1gpu-lora.yaml.
+# Data: voice_thinker.build's sft/train.jsonl (thinker calls plus 15% UltraChat replay), every row rendered with
+# reasoning_effort "none" so the template's thinking-effort message matches inference.
+# Launch (from the checkout root, data on the Modal volume):
+#   halo launch sft examples/sft/inkling2/inkling2-mini-voice-thinker-lora.yaml -- --report_to=none
+# To check on the first GPU run: reasoning_effort_field renders as intended for this template.
+
+# --- Model ---
+model_name_or_path: thinkingmachines/Inkling-2-Mini
+pad_token: "<|endoftext|>"
+moe_balancing: none
+
+# --- LoRA (text tower attention only; the vision tower's attention also names q/k/v_proj) ---
+use_peft: true
+lora_r: 32
+lora_alpha: 64
+lora_dropout: 0.0
+lora_target_modules: '.*language_model\.layers\.\d+\.self_attn\.(q_proj|k_proj|v_proj|relative_position_bias|o_proj)\.linear'
+
+# --- Dataset ---
+dataset:
+- /mnt/halo/voice-thinker/release/sft/train.jsonl
+conversation_field: messages
+reasoning_effort_field: reasoning_effort
+assistant_message_template: "<|message_model|>"
+test_size: 0.01
+dataset_num_proc: 16
+
+# --- Sequence ---
+packing: true
+max_length: 4096
+per_device_train_batch_size: 1
+per_device_eval_batch_size: 1
+gradient_accumulation_steps: 32
+gradient_checkpointing_kwargs:
+  use_reentrant: true
+
+# --- Optimizer & LR ---
+learning_rate: 1.0e-04
+lr_scheduler_type: cosine
+warmup_steps: 20
+num_train_epochs: 2.0
+seed: 0
+
+# --- Checkpointing & eval ---
+output_dir: /mnt/halo/checkpoints/voice-thinker-sft
+save_strategy: steps
+save_steps: 100
+save_total_limit: 3
+eval_strategy: steps
+eval_steps: 100
+logging_steps: 1
