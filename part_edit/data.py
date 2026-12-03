@@ -6,11 +6,18 @@ import torch
 
 
 def encode(tok, msgs: list, max_length: int, chat_kwargs: dict) -> tuple[list, list]:
-    """(ids, assistant mask) from the template's generation markers, truncated to max_length."""
-    enc = tok.apply_chat_template(msgs, tokenize=True, return_dict=True, return_assistant_tokens_mask=True,
-                                  **chat_kwargs)
-    ids, mask = list(enc["input_ids"]), list(enc["assistant_masks"])
-    return ids[:max_length], mask[:max_length]
+    """(ids, mask of the last assistant message's tokens), keeping the last max_length tokens.
+
+    The mask is the part of the full rendering past the rendering without the last message, which must be its
+    prefix. (Inkling 2's tokenizer returns an all-zero assistant mask from the template's generation markers.)"""
+    if msgs[-1]["role"] != "assistant":
+        raise ValueError("a row ends with the assistant message it trains")
+    full = tok(tok.apply_chat_template(msgs, tokenize=False, **chat_kwargs), add_special_tokens=False).input_ids
+    head = tok(tok.apply_chat_template(msgs[:-1], tokenize=False, **chat_kwargs), add_special_tokens=False).input_ids
+    if full[:len(head)] != head:
+        raise ValueError("the rendering without the last message is not a prefix of the full rendering")
+    mask = [0] * len(head) + [1] * (len(full) - len(head))
+    return full[-max_length:], mask[-max_length:]
 
 
 def batches(tok, rows: list, batch_size: int, max_length: int, device, chat_kwargs: dict | None = None) -> list:

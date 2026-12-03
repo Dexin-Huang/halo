@@ -63,7 +63,7 @@ def main() -> None:
     s = sub.add_parser("sample")
     s.add_argument("--model", default="thinkingmachines/Inkling-2-Mini")
     s.add_argument("--adapter", default=None)
-    s.add_argument("--model-class", default="AutoModelForCausalLM")
+    s.add_argument("--model-class", default=None, help="transformers class; default: the checkpoint's architecture")
     s.add_argument("--items", type=Path, required=True)
     s.add_argument("--n-calls", type=int, default=2000)
     s.add_argument("--k", type=int, default=8)

@@ -22,20 +22,34 @@ class Output:
     leak_tokens: int | None     # generated tokens up to and including the leak tag's close, if it closes
 
 
+def load_model(name: str, dtype: str = "bfloat16", device_map: str = "auto", model_class: str | None = None,
+               **kwargs):
+    """The checkpoint's own architecture (config.architectures[0]) unless a transformers class is named. Inkling 2
+    Mini declares Inkling2LoopForConditionalGeneration, which AutoModelForCausalLM does not map. kwargs go to
+    from_pretrained."""
+    import transformers
+
+    if model_class is None:
+        archs = transformers.AutoConfig.from_pretrained(name).architectures or []
+        if not archs:
+            raise ValueError(f"{name} declares no architecture; pass a model class")
+        model_class = archs[0]
+    return getattr(transformers, model_class).from_pretrained(name, dtype=getattr(torch, dtype),
+                                                               device_map=device_map, **kwargs)
+
+
 class Runner:
-    def __init__(self, model: str, adapter: str | None = None, model_class: str = "AutoModelForCausalLM",
+    def __init__(self, model: str, adapter: str | None = None, model_class: str | None = None,
                  dtype: str = "bfloat16", device_map: str = "auto", batch_size: int = 16, max_new_tokens: int = 96,
                  answer_prefix: str = INKLING_ANSWER_PREFIX, stops: tuple = INKLING_STOPS,
-                 reasoning_effort: str | None = "none"):
-        import transformers
+                 reasoning_effort: str | None = "none", load_kwargs: dict | None = None):
         from transformers import AutoTokenizer
 
         self.tok = AutoTokenizer.from_pretrained(model)
         if self.tok.pad_token is None:
             raise ValueError("the tokenizer names no pad token")
         self.tok.padding_side = "left"
-        cls = getattr(transformers, model_class)
-        self.model = cls.from_pretrained(model, dtype=getattr(torch, dtype), device_map=device_map)
+        self.model = load_model(model, dtype, device_map, model_class, **(load_kwargs or {}))
         if adapter:
             from peft import PeftModel
 

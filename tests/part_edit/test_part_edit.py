@@ -72,6 +72,7 @@ def test_small_edit_gains_and_the_law_prices_its_collateral():
     gen_fit, gen_val, task_fit, task_val = rows(32, seed=3), rows(16, seed=4), rows(32, seed=5), rows(16, seed=6)
     metric = core.Metric.of(core.consumer_fisher(site, gen_fit, seed=0))
     part = core.trainable_copy(site.module)
+    reference = core.trainable_copy(site.module).requires_grad_(False)
     for seg in range(2):
         rep = None if seg == 0 else (lambda x: core.call(part, x))
         grads = core.task_gradient(site, task_fit, replace=rep)
@@ -81,13 +82,14 @@ def test_small_edit_gains_and_the_law_prices_its_collateral():
     cached = []
     for b in gen_val:
         _, c = site.forward(b, keep=True)
-        cached.append((c["x"], c["h"], core.valid_positions(b)))
+        cached.append((c["x"], core.valid_positions(b)))
     fresh = core.Metric.of(core.consumer_fisher(site, gen_val, seed=1))
-    pred = core.predicted_collateral(part, cached, fresh)
-    meas = core.collateral(site, part, gen_val)
-    gain = core.task_loss(site, None, task_val) - core.task_loss(site, part, task_val)
+    pred = core.predicted_collateral(part, reference, cached, fresh)
+    meas = core.collateral(site, part, reference, gen_val)
+    gain = core.task_loss(site, reference, task_val) - core.task_loss(site, part, task_val)
     assert meas > 0 and 0.5 < meas / pred < 2.0, (meas, pred)
-    assert core.task_loss(site, None, task_fit) > core.task_loss(site, part, task_fit)
+    assert core.task_loss(site, reference, task_fit) > core.task_loss(site, part, task_fit)
+    assert core.collateral(site, reference, reference, gen_val) == 0.0
     print(dict(pred=pred, measured=meas, val_gain=gain))
 
 

@@ -88,7 +88,9 @@ def _task_rows(cfg: Config) -> tuple[list, list]:
 
 
 def run(cfg: Config) -> dict:
-    from transformers import AutoModelForCausalLM, AutoTokenizer
+    from transformers import AutoTokenizer
+
+    from voice_thinker.runner import load_model
 
     out = Path(cfg.output_dir)
     out.mkdir(parents=True, exist_ok=True)
@@ -101,8 +103,7 @@ def run(cfg: Config) -> dict:
     log(event="config", **asdict(cfg))
     torch.manual_seed(cfg.seed)
     tok = AutoTokenizer.from_pretrained(cfg.model_name_or_path)
-    model = AutoModelForCausalLM.from_pretrained(cfg.model_name_or_path, dtype=getattr(torch, cfg.dtype),
-                                                 device_map="auto")
+    model = load_model(cfg.model_name_or_path, cfg.dtype, "auto")
     model.eval().requires_grad_(False)
     dev = next(model.parameters()).device
     site = core.Site(model, cfg.part)
@@ -124,6 +125,7 @@ def run(cfg: Config) -> dict:
     log(event="fisher", gamma=metric.gamma, mean_eig=float(ev.mean()), max_eig=float(ev[-1]), min_eig=float(ev[0]))
 
     part = core.trainable_copy(site.module)
+    reference = core.trainable_copy(site.module).requires_grad_(False)     # the unedited part, same dtype path
     native_w = site.module.weight.detach().clone()
 
     def installed(x):
@@ -142,14 +144,14 @@ def run(cfg: Config) -> dict:
     gen_cached = []
     for b in B["gen_val"]:
         _, c = site.forward(b, keep=True)
-        gen_cached.append((c["x"], c["h"], core.valid_positions(b)))
-    pred = dict(moment_train=core.predicted_collateral(part, gen_cached, metric),
-                moment_fresh=core.predicted_collateral(part, gen_cached, fresh), dial=cfg.dial)
+        gen_cached.append((c["x"], core.valid_positions(b)))
+    pred = dict(moment_train=core.predicted_collateral(part, reference, gen_cached, metric),
+                moment_fresh=core.predicted_collateral(part, reference, gen_cached, fresh), dial=cfg.dial)
     log(event="prediction", **pred)                       # written before the measurement below
 
     result = dict(prediction=pred,
-                  collateral=core.collateral(site, part, B["gen_val"]),
-                  task_loss_native=core.task_loss(site, None, B["task_val"]),
+                  collateral=core.collateral(site, part, reference, B["gen_val"]),
+                  task_loss_native=core.task_loss(site, reference, B["task_val"]),
                   task_loss_edited=core.task_loss(site, part, B["task_val"]))
     result["task_gain"] = result["task_loss_native"] - result["task_loss_edited"]
     result["adapter"] = save_adapter(out / "adapter", cfg.part, native_w, part.weight.detach(),

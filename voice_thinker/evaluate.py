@@ -53,7 +53,7 @@ def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--model", default="thinkingmachines/Inkling-2-Mini")
     ap.add_argument("--adapter", default=None)
-    ap.add_argument("--model-class", default="AutoModelForCausalLM")
+    ap.add_argument("--model-class", default=None, help="transformers class; default: the checkpoint's architecture")
     ap.add_argument("--items", required=True)
     ap.add_argument("--seeds", type=int, nargs="+", default=[0, 1, 2])
     ap.add_argument("--temperature", type=float, default=0.7)

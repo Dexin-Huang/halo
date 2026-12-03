@@ -217,22 +217,24 @@ def trainable_copy(module: nn.Module) -> nn.Module:
 
 
 @torch.no_grad()
-def predicted_collateral(part: nn.Module, cached: list, metric: Metric) -> float:
-    """The law's moment form, 1/2 mean_t delta^T G delta over valid positions (cached: [(x, h, v)] on general text)."""
+def predicted_collateral(part: nn.Module, reference: nn.Module, cached: list, metric: Metric) -> float:
+    """The law's moment form, 1/2 mean_t delta^T G delta over valid positions, delta = part(x) - reference(x)
+    (cached: [(x, v)] on general text)."""
     num, n = 0.0, 0
-    for x, h, v in cached:
-        dl = (call(part, x) - h)[v].double()
+    for x, v in cached:
+        dl = (call(part, x).double() - call(reference, x).double())[v]
         num += float(0.5 * ((dl @ metric.G) * dl).sum())
         n += dl.shape[0]
     return num / max(n, 1)
 
 
 @torch.no_grad()
-def collateral(site: Site, part: nn.Module, batches: list) -> float:
-    """Measured mean KL(native || with part) per valid token."""
+def collateral(site: Site, part: nn.Module, reference: nn.Module, batches: list) -> float:
+    """Measured mean KL(reference || part) per valid token. Both run through the same replacement path, so the
+    dtype difference between the model's own module and an fp32 copy does not count as collateral."""
     num, n = 0.0, 0
     for b in batches:
-        lo, _ = site.forward(b)
+        lo, _ = site.forward(b, replace=lambda x: call(reference, x))
         lw, _ = site.forward(b, replace=lambda x: call(part, x))
         lo, lw = F.log_softmax(lo.double(), -1), F.log_softmax(lw.double(), -1)
         kl = (lo.exp() * (lo - lw)).sum(-1)
@@ -243,12 +245,11 @@ def collateral(site: Site, part: nn.Module, batches: list) -> float:
 
 
 @torch.no_grad()
-def task_loss(site: Site, part: nn.Module | None, batches: list) -> float:
-    """Mean over rows of the row-mean task loss, with the part installed when given."""
+def task_loss(site: Site, part: nn.Module, batches: list) -> float:
+    """Mean over rows of the row-mean task loss with the part installed."""
     tot, rows = 0.0, 0
     for b in batches:
-        rep = None if part is None else (lambda x: call(part, x))
-        logits, _ = site.forward(b, replace=rep)
+        logits, _ = site.forward(b, replace=lambda x: call(part, x))
         tot += float(row_mean_task_loss(logits, b))
         rows += b["input_ids"].shape[0]
     return tot / max(rows, 1)
