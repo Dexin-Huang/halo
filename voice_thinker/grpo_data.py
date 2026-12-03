@@ -80,12 +80,14 @@ def main() -> None:
 
     items = read_items(str(a.items))
     if a.cmd == "sample":
-        from .runner import Runner
+        from .runner import Runner, generate_cached
 
         calls = choose_calls(items, a.n_calls)
         runner = Runner(a.model, a.adapter, a.model_class, batch_size=a.batch_size)
         convs = [messages(call_of(it)) for it in calls]
-        outs = [runner.generate(convs, seed=j, temperature=a.temperature) for j in range(a.k)]
+        ids = [it["id"] for it in calls]
+        cache = a.out.with_name(a.out.stem + ".cache")     # one file per finished sample index, reused on a rerun
+        outs = [generate_cached(runner, convs, ids, j, a.temperature, cache) for j in range(a.k)]
         a.out.parent.mkdir(parents=True, exist_ok=True)
         with open(a.out, "w") as f:
             for i, it in enumerate(calls):

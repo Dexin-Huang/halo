@@ -7,7 +7,9 @@ model answers directly. Generation stops at the end of the message.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+import json
+from dataclasses import asdict, dataclass
+from pathlib import Path
 
 import torch
 
@@ -20,6 +22,25 @@ class Output:
     text: str
     n_tokens: int
     leak_tokens: int | None     # generated tokens up to and including the leak tag's close, if it closes
+
+
+def generate_cached(runner, conversations: list, ids: list, seed: int, temperature: float,
+                    cache: Path | None) -> list:
+    """runner.generate for one seed, kept in cache/seed{seed}.jsonl so a restarted host reuses a finished seed. A cache
+    file written for other items is refused, not reused."""
+    path = None if cache is None else Path(cache) / f"seed{seed}.jsonl"
+    if path is not None and path.exists():
+        rows = [json.loads(line) for line in path.read_text().splitlines() if line.strip()]
+        if [r.pop("id") for r in rows] != list(ids):
+            raise ValueError(f"{path} holds outputs for other items")
+        return [Output(**r) for r in rows]
+    outs = runner.generate(conversations, seed=seed, temperature=temperature)
+    if path is not None:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_suffix(".tmp")
+        tmp.write_text("".join(json.dumps(dict(id=i, **asdict(o))) + "\n" for i, o in zip(ids, outs)))
+        tmp.replace(path)
+    return outs
 
 
 def load_model(name: str, dtype: str = "bfloat16", device_map: str = "auto", model_class: str | None = None,

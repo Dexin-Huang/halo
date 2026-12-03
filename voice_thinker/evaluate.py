@@ -32,11 +32,14 @@ def read_items(spec: str) -> list:
         return [json.loads(line) for line in f if line.strip()]
 
 
-def score(runner, items: list, seeds: list, temperature: float, sim) -> tuple[dict, list]:
+def score(runner, items: list, seeds: list, temperature: float, sim, cache: Path | None = None) -> tuple[dict, list]:
+    from .runner import generate_cached
+
     convs = [messages(call_of(it)) for it in items]
+    ids = [it["id"] for it in items]
     records, t0 = [], time.time()
     for s in seeds:
-        for it, o in zip(items, runner.generate(convs, seed=s, temperature=temperature)):
+        for it, o in zip(items, generate_cached(runner, convs, ids, s, temperature, cache)):
             records.append(dict(item=it, seed=s, parsed=parse(o.text, it["call"] == "final"),
                                 leak_tokens=o.leak_tokens, text=o.text))
     gen_s = time.time() - t0
@@ -62,6 +65,8 @@ def main() -> None:
     ap.add_argument("--regression", action="store_true")
     ap.add_argument("--out", type=Path, required=True)
     ap.add_argument("--outputs", type=Path, default=None, help="also write every raw output as JSONL")
+    ap.add_argument("--cache", type=Path, default=None,
+                    help="directory keeping each finished seed's outputs, reused when the command is rerun")
     a = ap.parse_args()
 
     from .runner import Runner
@@ -69,7 +74,7 @@ def main() -> None:
 
     items = read_items(a.items)[: a.limit]
     runner = Runner(a.model, a.adapter, a.model_class, batch_size=a.batch_size)
-    report, records = score(runner, items, a.seeds, a.temperature, Similarity())
+    report, records = score(runner, items, a.seeds, a.temperature, Similarity(), a.cache)
     report.update(model=a.model, adapter=a.adapter, items=a.items, n_items=len(items), seeds=a.seeds,
                   temperature=a.temperature)
     if a.regression:
