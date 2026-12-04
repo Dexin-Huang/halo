@@ -9,7 +9,7 @@ import pytest
 import torch
 from test_voice_thinker import PIVOT, STABLE, dialogue
 
-from voice_thinker import expand, grpo_data
+from voice_thinker import expand, grpo_data, stack_lora
 from voice_thinker.protocol import partial_output
 from voice_thinker.runner import Output, Runner, generate_cached
 
@@ -128,3 +128,30 @@ def test_grpo_rows_keep_informative_groups_only():
     r = rows[0]
     assert r["rewards"][0] == max(r["rewards"]) and r["rewards"][2] == 0.0
     assert r["prompt"][-1]["role"] == "user" and r["completions"][0][0]["content"] == good
+
+
+def test_stacked_lora_equals_the_sum_of_the_two_deltas():
+    torch.manual_seed(0)
+    key = "base_model.model.layers.0.q_proj.linear"
+
+    def adapter(r, alpha):
+        cfg = {
+            "r": r,
+            "lora_alpha": alpha,
+            "target_modules": ".*q_proj",
+            "use_rslora": False,
+            "use_dora": False,
+            "bias": "none",
+            "modules_to_save": None,
+        }
+        return cfg, {f"{key}.lora_A.weight": torch.randn(r, 6), f"{key}.lora_B.weight": torch.randn(5, r)}
+
+    def delta(cfg, t):
+        return stack_lora.scale(cfg) * t[f"{key}.lora_B.weight"] @ t[f"{key}.lora_A.weight"]
+
+    first, second = adapter(4, 8), adapter(2, 6)
+    cfg, t = stack_lora.stack(first, second)
+    assert cfg["r"] == 6
+    torch.testing.assert_close(delta(cfg, t), delta(*first) + delta(*second))
+    with pytest.raises(ValueError):
+        stack_lora.stack(first, (dict(second[0], use_dora=True), second[1]))
