@@ -1,7 +1,8 @@
 # Inkling-2-Mini as a voice-agent thinker: LoRA SFT on one GPU (H200), from inkling2-mini-1gpu-lora.yaml. Stage 1 of
-# voice_thinker/train.py; this is the config of the released adapter's SFT (one epoch, 183 steps).
-# Data: voice_thinker.build's sft/train.jsonl (thinker calls plus 15% UltraChat replay), every row rendered with
-# reasoning_effort "none" so the template's thinking-effort message matches inference.
+# voice_thinker/train.py; this is the config of the released adapter's SFT (one epoch).
+# Data: thinker calls plus 15% general-chat replay whose answers are the base model's own replies
+# (voice_thinker/replay.py); every row rendered with reasoning_effort "none" so the template's thinking-effort
+# message matches inference.
 # Launch (from the checkout root):
 #   halo launch sft examples/sft/inkling2/inkling2-mini-voice-thinker-lora.yaml -- --report_to=none
 
@@ -19,7 +20,7 @@ lora_target_modules: '.*language_model\.layers\.\d+\.self_attn\.(q_proj|k_proj|v
 
 # --- Dataset ---
 dataset:
-- Slothful928/inkling2-voice-thinker:sft@train
+- Slothful928/inkling2-voice-thinker:sft_selfreplay@train
 conversation_field: messages
 reasoning_effort_field: reasoning_effort
 assistant_message_template: "<|message_model|>"
@@ -43,8 +44,7 @@ num_train_epochs: 1.0
 seed: 0
 
 # --- Checkpointing & eval ---
-output_dir: /tmp/voice-thinker/sft
-save_strategy: steps
+output_dir: checkpoints/voice-thinker-sft
 save_steps: 25
 save_total_limit: 2
 eval_strategy: steps

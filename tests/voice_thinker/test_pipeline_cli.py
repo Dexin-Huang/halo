@@ -9,7 +9,7 @@ import pytest
 import torch
 from test_voice_thinker import PIVOT, STABLE, dialogue
 
-from voice_thinker import expand, grpo_data, stack_lora
+from voice_thinker import expand, grpo_data, replay, stack_lora
 from voice_thinker.protocol import partial_output
 from voice_thinker.runner import Output, Runner, generate_cached
 
@@ -155,3 +155,46 @@ def test_stacked_lora_equals_the_sum_of_the_two_deltas():
     torch.testing.assert_close(delta(cfg, t), delta(*first) + delta(*second))
     with pytest.raises(ValueError):
         stack_lora.stack(first, (dict(second[0], use_dora=True), second[1]))
+
+
+def test_self_replay_rewrites_replay_answers_and_drops_cut_replies(tmp_path, monkeypatch):
+    class FakeRunner:
+        def __init__(self, model, max_new_tokens, **kw):
+            self.cap = max_new_tokens
+
+        def generate(self, conversations, seed, temperature):
+            # the second prompt runs into the cap
+            return [
+                Output(text=f"own {i}", n_tokens=self.cap if i == 1 else 3, leak_tokens=None)
+                for i in range(len(conversations))
+            ]
+
+    rows = [
+        {
+            "id": "t",
+            "call": "partial",
+            "reasoning_effort": "none",
+            "messages": [{"role": "user", "content": "x"}, {"role": "assistant", "content": "y"}],
+        },
+        *[
+            {
+                "id": f"u{i}",
+                "call": "replay",
+                "reasoning_effort": "none",
+                "messages": [{"role": "user", "content": f"q{i}"}, {"role": "assistant", "content": "old"}],
+            }
+            for i in range(3)
+        ],
+    ]
+    src, out = tmp_path / "in.jsonl", tmp_path / "out.jsonl"
+    src.write_text("".join(json.dumps(r) + "\n" for r in rows))
+    monkeypatch.setattr(replay, "Runner", FakeRunner)
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["replay", "--sft", str(src), "--out", str(out), "--cache", str(tmp_path / "c"), "--max-new-tokens", "8"],
+    )
+    replay.main()
+    got = [json.loads(x) for x in out.read_text().splitlines()]
+    assert [r["id"] for r in got] == ["t", "u0", "u2"]
+    assert got[0] == rows[0] and got[1]["messages"][-1]["content"] == "own 0"

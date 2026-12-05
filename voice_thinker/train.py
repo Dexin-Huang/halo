@@ -1,12 +1,13 @@
 """The released adapter's training, end to end, on one GPU (an H200): Halo SFT, offline-GRPO sampling and scoring, the
 SFT merge, Halo offline GRPO, and the stack of both LoRAs into one adapter over the base.
 
-    python -m voice_thinker.train      (from the checkout root; outputs under /tmp/voice-thinker, the recipes' paths)
+    python -m voice_thinker.train      (from the checkout root; every output under /tmp/voice-thinker)
 
 Each step is skipped when its output exists, and the Halo stages resume from their newest checkpoint, so a restarted
-host continues. The data come from the published dataset; the recipes are
+host continues. The data come from the published dataset. The Halo stages run the recipes
 examples/sft/inkling2/inkling2-mini-voice-thinker-lora.yaml and
-examples/grpo/offline/inkling2/inkling2-mini-voice-thinker-offline-grpo.yaml. The final adapter is
+examples/grpo/offline/inkling2/inkling2-mini-voice-thinker-offline-grpo.yaml with their paths moved under
+/tmp/voice-thinker (written beside each stage's output as <stage>-run.yaml). The final adapter is
 /tmp/voice-thinker/adapter.
 """
 
@@ -18,6 +19,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+import yaml
 from huggingface_hub import hf_hub_download
 
 ROOT = Path("/tmp/voice-thinker")
@@ -39,12 +41,17 @@ def newest(out: Path) -> Path | None:
     return ckpts[-1] if ckpts else None
 
 
-def halo(method: str, recipe: str, out: Path) -> Path:
-    """Run a Halo stage to completion (marked by out/DONE), resuming from its newest checkpoint; its final checkpoint."""
+def halo(method: str, recipe: str, out: Path, **paths: object) -> Path:
+    """Run a Halo stage to completion (marked by out/DONE) from the recipe with its paths moved under ROOT, resuming
+    from its newest checkpoint; its final checkpoint."""
     if not (out / "DONE").exists():
+        out.mkdir(parents=True, exist_ok=True)
+        cfg = yaml.safe_load(Path(recipe).read_text()) | {"output_dir": str(out)} | paths
+        cfg_path = out.parent / f"{out.name}-run.yaml"
+        cfg_path.write_text(yaml.safe_dump(cfg, sort_keys=False))
         resume = ["--resume_from_checkpoint=true"] if newest(out) else []
         exe = shutil.which("halo") or str(Path(sys.executable).parent / "halo")
-        run(exe, "launch", method, recipe, "--", "--report_to=none", *resume)
+        run(exe, "launch", method, str(cfg_path), "--", "--report_to=none", *resume)
         (out / "DONE").touch()
     return newest(out)
 
@@ -99,7 +106,13 @@ def main() -> None:
             "--output_dir",
             str(ROOT / "sft-merged"),
         )
-    second = halo("grpo/offline", GRPO, grpo / "train")
+    second = halo(
+        "grpo/offline",
+        GRPO,
+        grpo / "train",
+        model_name_or_path=str(ROOT / "sft-merged"),
+        dataset=[str(grpo / "rows.jsonl")],
+    )
     run(
         py,
         "-m",

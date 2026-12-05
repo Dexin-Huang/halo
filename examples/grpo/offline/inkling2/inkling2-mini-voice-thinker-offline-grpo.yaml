@@ -3,11 +3,12 @@
 # into Halo's offline rows (voice_thinker.grpo_data rows).
 # The policy is the SFT model merged into the base (scripts/after_training/merge_peft_adapters.py); a new LoRA trains
 # on top and voice_thinker.stack_lora stacks it onto the SFT adapter, so the release is one adapter over the base.
-# voice_thinker/train.py runs every step and writes the paths below; this is the released adapter's config
-# (462 steps on one H200).
+# voice_thinker/train.py runs every step (with its outputs under /tmp/voice-thinker); this is the released adapter's
+# config. Launch on its own (from the checkout root, after the SFT, sampling, rows and merge steps):
+#   halo launch grpo/offline examples/grpo/offline/inkling2/inkling2-mini-voice-thinker-offline-grpo.yaml -- --report_to=none
 
 # --- Model ---
-model_name_or_path: /tmp/voice-thinker/sft-merged
+model_name_or_path: checkpoints/voice-thinker-sft-merged
 pad_token: "<|endoftext|>"
 moe_balancing: none
 
@@ -20,13 +21,12 @@ lora_target_modules: '.*language_model\.layers\.\d+\.self_attn\.(q_proj|k_proj|v
 
 # --- Dataset: {"prompt", "completions", "rewards"}, one group per row ---
 dataset:
-- /tmp/voice-thinker/grpo/rows.jsonl
+- checkpoints/voice-thinker-grpo/rows.jsonl
 reasoning_effort_field: reasoning_effort
 test_size: 0.05
 
 # --- Offline GRPO ---
 loss_type: dapo
-advantage_method: quantile_norm
 kl_beta: 0.05
 initial_min_log_prob: -0.5
 
@@ -48,7 +48,7 @@ max_prompt_length: 1536
 max_completion_length: 160
 
 # --- Output ---
-output_dir: /tmp/voice-thinker/grpo/train
+output_dir: checkpoints/voice-thinker-grpo/train
 save_steps: 25
 eval_strategy: steps
 eval_steps: 100
