@@ -7,7 +7,7 @@
 It runs every item at each seed (temperature 0.7), parses the outputs with the protocol grammar, and reports the
 metrics of metrics.py with 95% bootstrap intervals over dialogues, per-seed values, and (with --regression) the
 general-capability checks of regression.py. Items follow expand.eval_items; any JSONL in that schema works, so fresh
-items made with generate.py + expand.py can be scored the same way.
+items made with `python -m voice_thinker.fresh` (new seeds, no overlap with any released split) are scored the same way.
 """
 
 from __future__ import annotations
