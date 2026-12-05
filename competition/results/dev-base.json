@@ -1,0 +1,79 @@
+{
+  "metrics": {
+    "n_records": 2892,
+    "format_validity": 0.9975795297372061,
+    "spoken_style": 0.989192625556262,
+    "leak_f1": 0.38447210062528936,
+    "decision_ba": 0.6257884972170686,
+    "leak_in_budget": 0.0,
+    "premature_draft_rate": 0.4630177514792899,
+    "draft_when_due": 0.5896043444530644,
+    "early_draft_agreement": 0.3685445213448946,
+    "reply_relevance": 0.3940596853693326,
+    "lead_time_median_s": 0.0,
+    "lead_time_share_1s": 0.18518518518518517,
+    "stable_turns": 216,
+    "thinker_score": 0.6731154548961442
+  },
+  "ci95": {
+    "format_validity": [
+      0.9958217270194986,
+      0.9989854582346973
+    ],
+    "spoken_style": [
+      0.9863968148639681,
+      0.9917382683410443
+    ],
+    "leak_f1": [
+      0.36072664474333166,
+      0.407939352153009
+    ],
+    "decision_ba": [
+      0.5807314897413024,
+      0.6665962480986987
+    ],
+    "early_draft_agreement": [
+      0.3226985650066778,
+      0.4114098240787856
+    ],
+    "thinker_score": [
+      0.6596959279997808,
+      0.6858566690051641
+    ],
+    "lead_time_median_s": [
+      0.0,
+      0.0
+    ],
+    "lead_time_share_1s": [
+      0.12093023255813953,
+      0.24651162790697675
+    ]
+  },
+  "per_seed": {
+    "0": {
+      "n_records": 2892,
+      "format_validity": 0.9975795297372061,
+      "spoken_style": 0.989192625556262,
+      "leak_f1": 0.38447210062528936,
+      "decision_ba": 0.6257884972170686,
+      "leak_in_budget": 0.0,
+      "premature_draft_rate": 0.4630177514792899,
+      "draft_when_due": 0.5896043444530644,
+      "early_draft_agreement": 0.3685445213448946,
+      "reply_relevance": 0.3940596853693326,
+      "lead_time_median_s": 0.0,
+      "lead_time_share_1s": 0.18518518518518517,
+      "stable_turns": 216,
+      "thinker_score": 0.6731154548961442
+    }
+  },
+  "generation_seconds": 1202.5,
+  "model": "thinkingmachines/Inkling-2-Mini",
+  "adapter": null,
+  "items": "eval-dev.jsonl",
+  "n_items": 2892,
+  "seeds": [
+    0
+  ],
+  "temperature": 0.7
+}

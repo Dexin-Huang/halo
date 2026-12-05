@@ -31,10 +31,10 @@ track: "ft-inkling"
 partner_tracks: []
 
 # One line naming what you did, for example "Fused MoE router removes two host syncs per layer".
-title: ""
+title: "Inkling 2 Mini as the streaming thinker of a full-duplex voice agent: Halo SFT, then Halo offline GRPO"
 
 # What you changed, where, and why it is better. Anyone can read it once you push this file to your public fork.
-description: ""
+description: "A LoRA that makes Inkling 2 Mini the thinker of a voice agent: it reads a live ASR transcript while the user is still speaking and answers in a small protocol (a leak tag for filler, then a draft reply or wait; at the end of the turn, commit the draft or revise it). Data: 2,550 teacher dialogues (gpt-oss-120b) expanded into 30,336 thinker calls plus 15% UltraChat replay. Training on Halo: one epoch of LoRA SFT, then Halo offline GRPO on 1,000 calls x 8 samples from the SFT model, scored by rule-based rewards and reply similarity (no LLM judge); the two LoRAs are stacked into one adapter over the base. Code: voice_thinker/ (data, rewards, eval, training entry); recipes under examples/sft/inkling2 and examples/grpo/offline/inkling2."
 
 # The commit of whitecircle/halo's competition branch that your work starts from: 40 lowercase hex
 # characters. It has to be a Halo commit, not one of your own. setup.sh fills it in. Everything between it
@@ -54,10 +54,10 @@ base_commit: "2e91de0e3aab1387d608845ecc3ec119c7924775"
 # With a reference row, this is its `compare.py measure` command at one point, or the trainer's launch line of
 # an rl or weight-sync row (README, "Measuring an optimization").
 run:
-  command: ""       # ONE command that reproduces your result
-  config: ""        # path of the configuration it uses, if any
+  command: "python -m voice_thinker.train"       # ONE command that reproduces your result
+  config: "examples/sft/inkling2/inkling2-mini-voice-thinker-lora.yaml"        # path of the configuration it uses, if any
   gpus: 1           # GPUs it needs, 1 to 8, on one node
-  hardware: ""      # GPU type you measured on: H100 | H200 | B200 | B300 | RTX 6000 PRO. You are ranked per type.
+  hardware: "H200"      # GPU type you measured on: H100 | H200 | B200 | B300 | RTX 6000 PRO. You are ranked per type.
   minutes: null     # how long the command takes on that hardware
 
 # ------------------------------------------------------------------------------------------------------------
@@ -68,18 +68,27 @@ run:
 # and the same data. With a reference row, python scripts/benchmarks/reference/compare.py run measures both,
 # and compare.py report prints the block for this section (README, "Measuring an optimization").
 result:
-  metric: ""        # what you measured, for example "tokens per second per GPU" or "task success"
-  unit: ""
-  baseline: null    # headline number WITHOUT your change (base commit, or the base model)
-  value: null       # the same WITH it
-  repeats: null     # how many times you measured each side. At least 3.
-  seed: null
-  conditions: ""    # anything else that fixes the measurement: batch size, context length, sampling settings
+  metric: "thinker score on the test split (mean of format validity, spoken style, leak-tag macro-F1, commit/revise balanced accuracy, early-draft agreement)"        # what you measured, for example "tokens per second per GPU" or "task success"
+  unit: "score, 0 to 1"
+  baseline: 0.6705    # headline number WITHOUT your change (base commit, or the base model)
+  value: 0.7556       # the same WITH it
+  repeats: 3     # how many times you measured each side. At least 3.
+  seed: 0
+  conditions: "5,379 test calls from 120 held-out dialogues; seeds 0, 1, 2; temperature 0.7, top_p 1.0, max 96 new tokens; transformers generate in bf16 on one H200, prompts length-sorted in batches of at most 64 rows and 49,152 padded prompt tokens; base thinkingmachines/Inkling-2-Mini with and without the adapter"
   # Every point you measured, slowdowns included, and every point your category requires. A submission that
   # leaves one out isn't judged. For SFT step time the required points are sequence lengths 1k, 2k, 4k, 8k,
   # 16k and 32k, each at batch size 1 and at the largest batch that fits. Long-context work also needs 64k
   # and 128k.
-  points: []        # - {label: "seq 4k, batch 1", baseline: 41200, value: 48900}
+  points:
+    - {label: "format validity", baseline: 0.998, value: 0.9997}
+    - {label: "spoken style", baseline: 0.9851, value: 0.9978}
+    - {label: "leak-tag macro-F1", baseline: 0.3864, value: 0.4003}
+    - {label: "commit/revise balanced accuracy", baseline: 0.5854, value: 0.9182}
+    - {label: "early-draft agreement", baseline: 0.3977, value: 0.4622}
+    - {label: "share of stable turns with a usable draft at least 1 s before the end", baseline: 0.1927, value: 0.2605}
+    - {label: "ARC-Challenge acc_norm", baseline: 0.6971, value: 0.6911}
+    - {label: "HellaSwag (first 1,000 validation rows) acc_norm", baseline: 0.66, value: 0.676}
+    - {label: "GSM8K (first 250 test problems, greedy) accuracy", baseline: 0.896, value: 0.872}
 
 # ------------------------------------------------------------------------------------------------------------
 # 4. Optimization tracks                                                                         (opt-* only)
@@ -102,15 +111,15 @@ optimization:
 # 5. Post-training tracks                                                                         (ft-* only)
 # ------------------------------------------------------------------------------------------------------------
 finetune:
-  checkpoint: ""        # HuggingFace repo with your checkpoint or adapter. Private while you work;
+  checkpoint: "Slothful928/inkling2-mini-voice-thinker-lora"        # HuggingFace repo with your checkpoint or adapter. Private while you work;
                         # make it public for your final submission.
-  recipe: ""            # path of the Halo config you trained with
-  command: ""           # the training command you ran. Its seed goes in result.seed.
-  dataset: ""           # where your FULL training dataset is, on HuggingFace
-  dataset_code: ""      # path of the code that generated it
-  generated_with: []    # models that generated the data, each as "<service>: <model>"
-  eval_command: ""      # ONE command that scores a model. We run it on the base model and on yours, 3 seeds.
-  eval_data: ""         # where your eval data is. Scores for the base model and yours go in result.baseline/.value
+  recipe: "examples/sft/inkling2/inkling2-mini-voice-thinker-lora.yaml"            # path of the Halo config you trained with
+  command: "python -m voice_thinker.train"           # the training command you ran. Its seed goes in result.seed.
+  dataset: "Slothful928/inkling2-voice-thinker"           # where your FULL training dataset is, on HuggingFace
+  dataset_code: "voice_thinker/"      # path of the code that generated it
+  generated_with: ["openrouter: openai/gpt-oss-120b", "openrouter: qwen/qwen3-235b-a22b-2507"]    # models that generated the data, each as "<service>: <model>"
+  eval_command: "python -m voice_thinker.evaluate --adapter Slothful928/inkling2-mini-voice-thinker-lora --items hf://datasets/Slothful928/inkling2-voice-thinker/eval/test.jsonl --seeds 0 --batch-size 64 --max-batch-tokens 49152 --regression --out /tmp/voice-thinker-eval/report.json"      # ONE command that scores a model. We run it on the base model and on yours, 3 seeds.
+  eval_data: "Slothful928/inkling2-voice-thinker (eval/test.jsonl)"         # where your eval data is. Scores for the base model and yours go in result.baseline/.value
   post: ""              # FOR YOUR FINAL SUBMISSION: address of your post on X (https://x.com/<you>/status/<number>)
                         # about what you fine-tuned with Halo, with a link to your writeup
 
@@ -155,10 +164,10 @@ writeup: ""         # address of your writeup on your HuggingFace Space or on Lo
                     # are out. Cover: what you did and why, method, results, how to
                     # reproduce, third-party materials, your team lead (Team lead: @your-github-handle), and
                     # a "Platforms used" section.
-artifacts: []       # paths with logs, traces or profiles
+artifacts: ["competition/results/"]       # paths with logs, traces or profiles
 agents: []          # coding agents used: - {name: "Claude Code", model: "..."}
-notes: ""           # free form: anything else the judges should know
-limitations: ""     # free form: where it does not help, what it costs, what you did not test
+notes: "eval_command interface: --adapter <hub repo or path> scores the adapter; drop --adapter for the base model; --seeds N picks the seed; --model names another base. One seed of the test split is about 28 min (adapter) and 38 min (base) of generation on one H200; model load and the regression set (collateral KL, ARC-Challenge, HellaSwag 1k, GSM8K 250) took under 10 min together in the adapter's run. The released run's offline GRPO was restarted three times from weights-only checkpoints (a pause, an eval-cadence change, a Modal timeout), so its optimizer moments were reset each time; voice_thinker.train runs it in one go. The SFT ran its first 119 steps on a Vast H200 NVL and finished on a Modal H200."
+limitations: "Pre-registered targets met: format validity, commit/revise (>= 0.85), ARC-Challenge and HellaSwag (drop <= 1 pt). Missed: leak-tag F1 (0.40 vs 0.70), early-draft agreement (0.46 vs 0.80), lead time (0.26 vs 0.60), GSM8K (-2.4 pt vs -2.0; about one standard error on 250 problems), collateral KL on general chat without the thinker prompt (0.48 nats/token vs 0.05), spoken style >= base + 0.25 (unreachable: base 0.985). The leak-position target (tag closed within 8 tokens) was mis-specified: the empty tag alone is 13-14 Inkling tokens, so both models score 0. Evaluated with transformers generate: the 1.3.0 vLLM image does not serve Inkling 2 Mini."
 # Name the exact model you worked on as `model` under `extra`, by its Hub ID: submissions are compared on the same
 # model and GPU type. If you measured with a reference row, also name it as `reference_row`.
 # Every value under `extra` is a quoted string.
