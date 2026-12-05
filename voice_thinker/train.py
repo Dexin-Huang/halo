@@ -1,14 +1,15 @@
 """The released adapter's training, end to end, on one GPU (an H200): Halo SFT, offline-GRPO sampling and scoring, the
-SFT merge, Halo offline GRPO, and the stack of both LoRAs into one adapter over the base.
+SFT merge, Halo offline GRPO, the stack of both LoRAs into one adapter over the base, then a short Halo SFT patch that
+restores tool calling, stacked on top.
 
     python -m voice_thinker.train      (from the checkout root; every output under /tmp/voice-thinker)
 
 Each step is skipped when its output exists, and the Halo stages resume from their newest checkpoint, so a restarted
 host continues. The data come from the published dataset. The Halo stages run the recipes
-examples/sft/inkling2/inkling2-mini-voice-thinker-lora.yaml and
-examples/grpo/offline/inkling2/inkling2-mini-voice-thinker-offline-grpo.yaml with their paths moved under
-/tmp/voice-thinker (written beside each stage's output as <stage>-run.yaml). The final adapter is
-/tmp/voice-thinker/adapter.
+examples/sft/inkling2/inkling2-mini-voice-thinker-lora.yaml,
+examples/grpo/offline/inkling2/inkling2-mini-voice-thinker-offline-grpo.yaml and
+examples/sft/inkling2/inkling2-mini-voice-thinker-toolpatch.yaml with their paths moved under /tmp/voice-thinker
+(written beside each stage's output as <stage>-run.yaml). The final adapter is /tmp/voice-thinker/final.
 """
 
 from __future__ import annotations
@@ -26,6 +27,7 @@ ROOT = Path("/tmp/voice-thinker")
 DATASET = "Slothful928/inkling2-voice-thinker"
 SFT = "examples/sft/inkling2/inkling2-mini-voice-thinker-lora.yaml"
 GRPO = "examples/grpo/offline/inkling2/inkling2-mini-voice-thinker-offline-grpo.yaml"
+PATCH = "examples/sft/inkling2/inkling2-mini-voice-thinker-toolpatch.yaml"
 N_CALLS, K = 1000, 8
 
 
@@ -97,15 +99,8 @@ def main() -> None:
             "--out",
             str(grpo / "rows.jsonl"),
         )
-    if not (ROOT / "sft-merged" / "config.json").exists():
-        run(
-            py,
-            "scripts/after_training/merge_peft_adapters.py",
-            "--adapter_dir",
-            str(sft),
-            "--output_dir",
-            str(ROOT / "sft-merged"),
-        )
+    if not (grpo / "train" / "DONE").exists() and not (ROOT / "sft-merged" / "config.json").exists():
+        merge(sft, ROOT / "sft-merged")
     second = halo(
         "grpo/offline",
         GRPO,
@@ -113,16 +108,35 @@ def main() -> None:
         model_name_or_path=str(ROOT / "sft-merged"),
         dataset=[str(grpo / "rows.jsonl")],
     )
+    stack(sft, second, ROOT / "adapter")
+    if not (ROOT / "patch" / "DONE").exists() and not (ROOT / "merged" / "config.json").exists():
+        merge(ROOT / "adapter", ROOT / "merged")
+    patch = halo("sft", PATCH, ROOT / "patch", model_name_or_path=str(ROOT / "merged"))
+    stack(ROOT / "adapter", patch, ROOT / "final")
+
+
+def merge(adapter: Path, out: Path) -> None:
     run(
-        py,
+        sys.executable,
+        "scripts/after_training/merge_peft_adapters.py",
+        "--adapter_dir",
+        str(adapter),
+        "--output_dir",
+        str(out),
+    )
+
+
+def stack(first: Path, second: Path, out: Path) -> None:
+    run(
+        sys.executable,
         "-m",
         "voice_thinker.stack_lora",
         "--first",
-        str(sft),
+        str(first),
         "--second",
         str(second),
         "--out",
-        str(ROOT / "adapter"),
+        str(out),
     )
 
 

@@ -1,0 +1,54 @@
+# Inkling-2-Mini voice thinker, stage 3: a short LoRA SFT patch that restores tool calling. Stages 1 and 2 train every
+# assistant turn as plain text with no thinking message, so the stacked adapter stops calling tools. The patch trains
+# on the base model's own tool-calling turns (voice_thinker/tool_replay.py: its thinking message, then its calls),
+# an equal number of voice-thinker rows and a little general-chat replay, at a low learning rate, on the stage 1+2
+# adapter merged into the base; voice_thinker.stack_lora stacks it onto that adapter.
+# voice_thinker/train.py runs it (with its paths under /tmp/voice-thinker). Launch on its own (from the checkout
+# root, after merging the stage 1+2 adapter into checkpoints/voice-thinker-merged):
+#   halo launch sft examples/sft/inkling2/inkling2-mini-voice-thinker-toolpatch.yaml -- --report_to=none
+
+# --- Model ---
+model_name_or_path: checkpoints/voice-thinker-merged
+pad_token: "<|endoftext|>"
+moe_balancing: none
+
+# --- LoRA (the stage 1 targets) ---
+use_peft: true
+lora_r: 32
+lora_alpha: 64
+lora_dropout: 0.0
+lora_target_modules: '.*language_model\.layers\.\d+\.self_attn\.(q_proj|k_proj|v_proj|relative_position_bias|o_proj)\.linear'
+
+# --- Dataset: tool rows carry their declarations in `tools` (JSON text) ---
+dataset:
+- Slothful928/inkling2-voice-thinker:patch@train
+conversation_field: messages
+reasoning_effort_field: reasoning_effort
+tools_field: tools
+assistant_message_template: "<|message_model|>"
+test_size: 0.02
+dataset_num_proc: 16
+
+# --- Sequence ---
+packing: true
+max_length: 4096
+per_device_train_batch_size: 1
+per_device_eval_batch_size: 1
+gradient_accumulation_steps: 8
+gradient_checkpointing_kwargs:
+  use_reentrant: true
+
+# --- Optimizer & LR ---
+learning_rate: 3.0e-05
+lr_scheduler_type: cosine
+warmup_steps: 5
+num_train_epochs: 1.0
+seed: 0
+
+# --- Checkpointing & eval ---
+output_dir: checkpoints/voice-thinker-toolpatch
+save_steps: 25
+save_total_limit: 2
+eval_strategy: steps
+eval_steps: 25
+logging_steps: 1

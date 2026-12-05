@@ -9,7 +9,7 @@ import pytest
 import torch
 from test_voice_thinker import PIVOT, STABLE, dialogue
 
-from voice_thinker import expand, grpo_data, replay, stack_lora
+from voice_thinker import expand, grpo_data, replay, stack_lora, tool_replay
 from voice_thinker.protocol import partial_output
 from voice_thinker.runner import Output, Runner, generate_cached
 
@@ -198,3 +198,22 @@ def test_self_replay_rewrites_replay_answers_and_drops_cut_replies(tmp_path, mon
     got = [json.loads(x) for x in out.read_text().splitlines()]
     assert [r["id"] for r in got] == ["t", "u0", "u2"]
     assert got[0] == rows[0] and got[1]["messages"][-1]["content"] == "own 0"
+
+
+def test_tool_turn_parsing_keeps_thinking_and_every_call():
+    raw = (
+        "<|message_model|><|content_thinking|>Need the tool.<|end_message|>"
+        '<|message_model|>get_weather<|content_invoke_tool_json|>{"name":"get_weather","args":{"city":"Oslo"}}'
+        "<|end_message|>"
+        '<|message_model|>get_time<|content_invoke_tool_json|>{"name":"get_time","args":{}}<|end_message|>'
+        "<|content_model_end_sampling|>"
+    )
+    assert tool_replay.parse_turn(raw) == ("Need the tool.", [("get_weather", {"city": "Oslo"}), ("get_time", {})])
+    assert tool_replay.parse_turn("<|message_model|><|content_text|>25<|end_message|>") == (None, [])
+    refs = [{"name": "get_weather", "arguments": {"city": "Oslo"}}]
+    assert tool_replay.score([{"refs": refs}, {"refs": refs}], [raw, "plain text"]) == {
+        "n": 2,
+        "call_rate": 0.5,
+        "name_acc": 0.5,
+        "args_exact": 0.5,
+    }

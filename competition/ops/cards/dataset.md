@@ -16,6 +16,14 @@ configs:
   data_files: sft/train.jsonl
 - config_name: sft_selfreplay
   data_files: sft_selfreplay/train.jsonl
+- config_name: tool_replay
+  data_files:
+  - split: train
+    path: tool_replay/train.jsonl
+  - split: heldout
+    path: tool_replay/heldout.jsonl
+- config_name: patch
+  data_files: patch/train.jsonl
 - config_name: eval
   data_files:
   - split: dev
@@ -52,6 +60,9 @@ finished turn       ->  <commit/>  or  <revise>spoken reply</revise>
 | `grpo/samples.jsonl` | 1,000 | the released adapter's offline-GRPO samples: 8 completions per call from its SFT adapter (temperature 0.9), calls drawn from `calls/train.jsonl` (40% final calls, pivots first) |
 | `grpo/rows.jsonl` | 966 | Halo offline-GRPO rows `{prompt, completions, rewards}` scored by `voice_thinker/rewards.py`; groups with equal rewards dropped |
 | `grpo_first_run/{samples,rows}.jsonl` | 1,000 / 973 | the same for the first adapter, trained with UltraChat's reference answers as replay (superseded) |
+| `tool_replay/train.jsonl` | | stage 3 tool-calling replay: the base model's own full turns (thinking message, then its calls) on `NousResearch/hermes-function-calling-v1` prompts that declare no function named in BFCL v3 (`voice_thinker/tool_replay.py`) |
+| `tool_replay/heldout.jsonl` | 200 | held-out Hermes prompts with their reference calls, for the tool-call check |
+| `patch/train.jsonl` | | the stage 3 patch set: every tool-replay row, as many voice-thinker rows and a fifth as many general-chat replay rows from `sft_selfreplay` |
 | `stats.json` | | label counts per split |
 
 Rows are expanded from the dialogues by a deterministic program (`voice_thinker/expand.py`, no model): partial
