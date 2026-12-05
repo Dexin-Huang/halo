@@ -34,7 +34,7 @@ partner_tracks: []
 title: "Inkling 2 Mini as the streaming thinker of a full-duplex voice agent: Halo SFT, then Halo offline GRPO"
 
 # What you changed, where, and why it is better. Anyone can read it once you push this file to your public fork.
-description: "A LoRA that makes Inkling 2 Mini the thinker of a voice agent: it reads a live ASR transcript while the user is still speaking and answers in a small protocol (a leak tag for filler, then a draft reply or wait; at the end of the turn, commit the draft or revise it). Data: 2,550 teacher dialogues (gpt-oss-120b) expanded into 30,336 thinker calls plus 15% UltraChat replay. Training on Halo: one epoch of LoRA SFT, then Halo offline GRPO on 1,000 calls x 8 samples from the SFT model, scored by rule-based rewards and reply similarity (no LLM judge); the two LoRAs are stacked into one adapter over the base. Code: voice_thinker/ (data, rewards, eval, training entry); recipes under examples/sft/inkling2 and examples/grpo/offline/inkling2."
+description: "A LoRA that makes Inkling 2 Mini the thinker of a voice agent: it reads a live ASR transcript while the user is still speaking and answers in a small protocol (a leak tag for filler, then a draft reply or wait; at the end of the turn, commit the draft or revise it). Data: 2,550 teacher dialogues (gpt-oss-120b) expanded into 30,336 thinker calls, plus 4,567 general-chat replay rows whose answers are the base model's own replies. Training on Halo: one epoch of LoRA SFT, then Halo offline GRPO on 1,000 calls x 8 samples from the SFT model, scored by rule-based rewards and reply similarity (no LLM judge); the two LoRAs are stacked into one adapter over the base. Code: voice_thinker/ (data, rewards, eval, fresh eval items, training entry); recipes under examples/sft/inkling2 and examples/grpo/offline/inkling2; platform launchers under competition/ops."
 
 # The commit of whitecircle/halo's competition branch that your work starts from: 40 lowercase hex
 # characters. It has to be a Halo commit, not one of your own. setup.sh fills it in. Everything between it
@@ -71,7 +71,7 @@ result:
   metric: "thinker score on the test split (mean of format validity, spoken style, leak-tag macro-F1, commit/revise balanced accuracy, early-draft agreement)"        # what you measured, for example "tokens per second per GPU" or "task success"
   unit: "score, 0 to 1"
   baseline: 0.6705    # headline number WITHOUT your change (base commit, or the base model)
-  value: 0.7556       # the same WITH it
+  value: 0.7517       # the same WITH it
   repeats: 3     # how many times you measured each side. At least 3.
   seed: 0
   conditions: "5,379 test calls from 120 held-out dialogues; seeds 0, 1, 2; temperature 0.7, top_p 1.0, max 96 new tokens; transformers generate in bf16 on one H200, prompts length-sorted in batches of at most 64 rows and 49,152 padded prompt tokens; base thinkingmachines/Inkling-2-Mini with and without the adapter"
@@ -80,15 +80,15 @@ result:
   # 16k and 32k, each at batch size 1 and at the largest batch that fits. Long-context work also needs 64k
   # and 128k.
   points:
-    - {label: "format validity", baseline: 0.998, value: 0.9997}
-    - {label: "spoken style", baseline: 0.9851, value: 0.9978}
-    - {label: "leak-tag macro-F1", baseline: 0.3864, value: 0.4003}
-    - {label: "commit/revise balanced accuracy", baseline: 0.5854, value: 0.9182}
-    - {label: "early-draft agreement", baseline: 0.3977, value: 0.4622}
-    - {label: "share of stable turns with a usable draft at least 1 s before the end", baseline: 0.1927, value: 0.2605}
-    - {label: "ARC-Challenge acc_norm", baseline: 0.6971, value: 0.6911}
-    - {label: "HellaSwag (first 1,000 validation rows) acc_norm", baseline: 0.66, value: 0.676}
-    - {label: "GSM8K (first 250 test problems, greedy) accuracy", baseline: 0.896, value: 0.872}
+    - {label: "format validity", baseline: 0.998, value: 0.9994}
+    - {label: "spoken style", baseline: 0.9851, value: 0.9975}
+    - {label: "leak-tag macro-F1", baseline: 0.3864, value: 0.4038}
+    - {label: "commit/revise balanced accuracy", baseline: 0.5854, value: 0.8878}
+    - {label: "early-draft agreement", baseline: 0.3977, value: 0.4699}
+    - {label: "share of stable turns with a usable draft at least 1 s before the end (from word positions)", baseline: 0.1927, value: 0.2564}
+    - {label: "ARC-Challenge acc_norm", baseline: 0.6971, value: 0.6954}
+    - {label: "HellaSwag (first 1,000 validation rows) acc_norm", baseline: 0.66, value: 0.66}
+    - {label: "GSM8K (first 250 test problems, greedy) accuracy", baseline: 0.896, value: 0.912}
 
 # ------------------------------------------------------------------------------------------------------------
 # 4. Optimization tracks                                                                         (opt-* only)
@@ -166,8 +166,8 @@ writeup: ""         # address of your writeup on your HuggingFace Space or on Lo
                     # a "Platforms used" section.
 artifacts: ["competition/results/"]       # paths with logs, traces or profiles
 agents: []          # coding agents used: - {name: "Claude Code", model: "..."}
-notes: "eval_command interface: --adapter <hub repo or path> scores the adapter; drop --adapter for the base model; --seeds N picks the seed; --model names another base. One seed of the test split is about 28 min (adapter) and 38 min (base) of generation on one H200; model load and the regression set (collateral KL, ARC-Challenge, HellaSwag 1k, GSM8K 250) took under 10 min together in the adapter's run. The released run's offline GRPO was restarted three times from weights-only checkpoints (a pause, an eval-cadence change, a Modal timeout), so its optimizer moments were reset each time; voice_thinker.train runs it in one go. The SFT ran its first 119 steps on a Vast H200 NVL and finished on a Modal H200."
-limitations: "Pre-registered targets met: format validity, commit/revise (>= 0.85), ARC-Challenge and HellaSwag (drop <= 1 pt). Missed: leak-tag F1 (0.40 vs 0.70), early-draft agreement (0.46 vs 0.80), lead time (0.26 vs 0.60), GSM8K (-2.4 pt vs -2.0; about one standard error on 250 problems), collateral KL on general chat without the thinker prompt (0.48 nats/token vs 0.05), spoken style >= base + 0.25 (unreachable: base 0.985). The leak-position target (tag closed within 8 tokens) was mis-specified: the empty tag alone is 13-14 Inkling tokens, so both models score 0. Evaluated with transformers generate: the 1.3.0 vLLM image does not serve Inkling 2 Mini."
+notes: "eval_command interface: --adapter <hub repo or path> scores the adapter; drop --adapter for the base model; --seeds N picks the seed; --model names another base. One seed of the test split is about 28 min (adapter) and 38 min (base) of generation on one H200, plus under 10 min for model load and the regression set (collateral KL, ARC-Challenge, HellaSwag 1k, GSM8K 250). Fresh items of the same kind: python -m voice_thinker.fresh --n 40 --out fresh/ (new seeds, no overlap with any released dialogue; needs OPENROUTER_API_KEY or NEBIUS_API_KEY), then evaluate --items fresh/eval.jsonl. The released adapter is our second training: the first used UltraChat's reference answers as replay and shifted the model's general-chat style; its test results and the comparison are in competition/results and the writeup. run.command reproduces the released adapter in one uninterrupted run, as the run that produced it was."
+limitations: "Pre-registered targets met: format validity, commit/revise (>= 0.85), ARC-Challenge and HellaSwag (drop <= 1 pt), GSM8K (drop <= 2 pt; +1.6). Missed: leak-tag F1 (0.40 vs 0.70), early-draft agreement (0.47 vs 0.80), lead time (0.26 vs 0.60), collateral KL(base || tuned) on general chat without the thinker prompt (0.59 nats/token vs 0.05; the adapter keeps the base's top token 94% of the time at lower entropy, reverse KL 0.19), spoken style >= base + 0.25 (unreachable: base 0.985). The leak-position target (tag closed within 8 tokens) was mis-specified: the empty tag alone is 13-14 Inkling tokens, so both models score 0. The pick between the first and second adapter split under the registered rule and was broken after registration (writeup). Lead time is computed from transcript word positions at 2.5 words per second, not measured latency. Evaluated with transformers generate: the 1.3.0 vLLM image does not serve Inkling 2 Mini."
 # Name the exact model you worked on as `model` under `extra`, by its Hub ID: submissions are compared on the same
 # model and GPU type. If you measured with a reference row, also name it as `reference_row`.
 # Every value under `extra` is a quoted string.

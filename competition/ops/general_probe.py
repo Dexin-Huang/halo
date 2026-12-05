@@ -5,11 +5,13 @@ general check that voice_thinker.regression does not cover. No thinker prompt.
   (lm-evaluation-harness's copy of instructions.py, fetched at a pinned tag): prompt-level strict and loose accuracy
   and instruction-level strict accuracy.
 - Tool calling: the first --tools questions of BFCL v3 "simple" (one function, one call), greedy, rendered with the
-  chat template's own tool declaration. The assistant turn is opened with <|message_model|> alone, so the model may
-  answer in text or call a tool (<name><|content_invoke_tool_json|>{"name", "args"}). Scored like BFCL's AST check,
-  simplified: the call names the function, and every argument the answer lists has one of its accepted values
-  (optional arguments, whose accepted values include "", may be left out). Also reported: the share of answers that
-  are a parsable call at all.
+  chat template's own tool declaration and no generation prefix. Inkling writes a short thinking message first
+  (<|content_thinking|> ... <|end_message|>, even at thinking effort 0) and then its answer as another assistant
+  message, a text reply or a call (<name><|content_invoke_tool_json|>{"name", "args"}); generation therefore runs to
+  the end of the turn (<|content_model_end_sampling|>), up to 768 tokens, and the first call is scored. Scored like
+  BFCL's AST check, simplified: the call names the function, and every argument the answer lists has one of its
+  accepted values (optional arguments, whose accepted values include "", may be left out). Also reported: the share of
+  answers that make a parsable call at all.
 
     python ops/general_probe.py --adapter <dir> [--ifeval 200] [--tools 200]
 
@@ -126,21 +128,33 @@ def call_correct(call: tuple[str, dict] | None, truth: dict) -> bool:
 
 
 @torch.no_grad()
-def tools(runner, n: int) -> dict:
+def tools(runner, n: int, batch: int = 32) -> dict:
     tok, model, ok, parsed = runner.tok, runner.model, 0, 0
-    for q, a in bfcl_rows(n):
-        msgs = q["question"][0]
-        tools_ = [{"type": "function", "function": f} for f in q["function"]]
-        prompt = tok.apply_chat_template(msgs, tools=tools_, tokenize=False, reasoning_effort="none")
-        enc = tok(prompt + "<|message_model|>", return_tensors="pt", add_special_tokens=False).to(model.device)
-        gen = model.generate(
-            **enc, max_new_tokens=256, do_sample=False, eos_token_id=runner.stop_ids, pad_token_id=tok.pad_token_id
+    rows = bfcl_rows(n)
+    prompts = [
+        tok.apply_chat_template(
+            q["question"][0],
+            tools=[{"type": "function", "function": f} for f in q["function"]],
+            tokenize=False,
+            reasoning_effort="none",
         )
-        raw = tok.decode(gen[0, enc["input_ids"].shape[1] :], skip_special_tokens=False)
-        call = parse_call(raw)
-        parsed += call is not None
-        ok += call_correct(call, a["ground_truth"][0])
-    return {"tools_n": n, "tools_call_rate": parsed / n, "tools_ast_acc": ok / n}
+        for q, _ in rows
+    ]
+    for i in range(0, len(rows), batch):
+        enc = tok(prompts[i : i + batch], return_tensors="pt", padding=True, add_special_tokens=False)
+        enc = enc.to(model.device)
+        gen = model.generate(
+            **enc,
+            max_new_tokens=768,
+            do_sample=False,
+            eos_token_id=tok.convert_tokens_to_ids("<|content_model_end_sampling|>"),
+            pad_token_id=tok.pad_token_id,
+        )
+        for (_, a), out in zip(rows[i : i + batch], gen[:, enc["input_ids"].shape[1] :], strict=True):
+            call = parse_call(tok.decode(out, skip_special_tokens=False))
+            parsed += call is not None
+            ok += call_correct(call, a["ground_truth"][0])
+    return {"tools_n": len(rows), "tools_call_rate": parsed / len(rows), "tools_ast_acc": ok / len(rows)}
 
 
 def main() -> None:
@@ -150,15 +164,20 @@ def main() -> None:
     ap.add_argument("--ifeval", type=int, default=200)
     ap.add_argument("--tools", type=int, default=200)
     a = ap.parse_args()
-    registry = ifeval_registry()
+    registry = ifeval_registry() if a.ifeval else None
     runner = Runner(a.model, a.adapter, batch_size=64, max_batch_tokens=49152)
+
+    def measure() -> dict:
+        out = ifeval(runner, registry, a.ifeval) if a.ifeval else {}
+        return out | (tools(runner, a.tools) if a.tools else {})
+
     res = {}
     for name in ("base", "adapter"):
         if name == "base":
             with runner.model.disable_adapter():
-                res[name] = ifeval(runner, registry, a.ifeval) | tools(runner, a.tools)
+                res[name] = measure()
         else:
-            res[name] = ifeval(runner, registry, a.ifeval) | tools(runner, a.tools)
+            res[name] = measure()
         sys.stdout.write(f"GENERAL {json.dumps({'model': name, **res[name]})}\n")
         sys.stdout.flush()
     delta = {k: round(res["adapter"][k] - res["base"][k], 4) for k in res["base"] if not k.endswith("_n")}

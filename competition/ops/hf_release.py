@@ -29,6 +29,8 @@ DATASET_FILES = (
     "dialogues/test_t2.jsonl",
     "grpo/samples.jsonl",
     "grpo/rows.jsonl",
+    "grpo_first_run/samples.jsonl",
+    "grpo_first_run/rows.jsonl",
     "stats.json",
 )
 

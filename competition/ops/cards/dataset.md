@@ -46,11 +46,12 @@ finished turn       ->  <commit/>  or  <revise>spoken reply</revise>
 |---|---|---|
 | `dialogues/{train,dev,test,test_t2}.jsonl` | 2,550 / 60 / 120 / 80 dialogues | teacher dialogues: 3–5 user turns written like ASR output, each annotated with the word where the reply is determined (`info`), emotional or surprising cues (`cues`), an optional late pivot with the reply that fits before it, and a reference spoken reply |
 | `sft/train.jsonl` | 35,689 | SFT rows `{id, call, reasoning_effort, messages}`: 30,336 thinker calls (system, user, assistant) and 5,353 UltraChat first exchanges (general-chat replay, no thinker prompt) with UltraChat's reference answers |
-| `sft_selfreplay/train.jsonl` | | the same rows with each replay answer replaced by `thinkingmachines/Inkling-2-Mini`'s own greedy reply to the prompt (`voice_thinker/replay.py`); replies cut at 512 tokens are dropped |
+| `sft_selfreplay/train.jsonl` | 34,903 | the rows the released adapter trained on: the same thinker calls, with each replay answer replaced by `thinkingmachines/Inkling-2-Mini`'s own greedy reply to the prompt (`voice_thinker/replay.py`); 4,567 replay rows kept, 786 dropped because the reply hit the 512-token cap |
 | `calls/train.jsonl` | 115,859 | every expanded thinker call of the train dialogues with its label: the offline-GRPO prompt pool |
 | `eval/{dev,test,test_t2}.jsonl` | 2,892 / 5,379 / 3,296 | eval calls with labels, read by `python -m voice_thinker.evaluate` |
-| `grpo/samples.jsonl` | 1,000 | offline-GRPO samples: 8 completions per call from the SFT adapter (temperature 0.9), calls drawn from `calls/train.jsonl` (40% final calls, pivots first) |
-| `grpo/rows.jsonl` | 973 | Halo offline-GRPO rows `{prompt, completions, rewards}` scored by `voice_thinker/rewards.py`; groups with equal rewards dropped |
+| `grpo/samples.jsonl` | 1,000 | the released adapter's offline-GRPO samples: 8 completions per call from its SFT adapter (temperature 0.9), calls drawn from `calls/train.jsonl` (40% final calls, pivots first) |
+| `grpo/rows.jsonl` | 966 | Halo offline-GRPO rows `{prompt, completions, rewards}` scored by `voice_thinker/rewards.py`; groups with equal rewards dropped |
+| `grpo_first_run/{samples,rows}.jsonl` | 1,000 / 973 | the same for the first adapter, trained with UltraChat's reference answers as replay (superseded) |
 | `stats.json` | | label counts per split |
 
 Rows are expanded from the dialogues by a deterministic program (`voice_thinker/expand.py`, no model): partial
