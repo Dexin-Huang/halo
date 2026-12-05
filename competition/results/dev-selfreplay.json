@@ -1,0 +1,79 @@
+{
+  "metrics": {
+    "n_records": 2892,
+    "format_validity": 1.0,
+    "spoken_style": 0.9978756708407871,
+    "leak_f1": 0.4021753828254218,
+    "decision_ba": 0.9132653061224489,
+    "leak_in_budget": 0.0,
+    "premature_draft_rate": 0.31952662721893493,
+    "draft_when_due": 0.46314972847168345,
+    "early_draft_agreement": 0.49983060845449845,
+    "reply_relevance": 0.5062289587739441,
+    "lead_time_median_s": 0.0,
+    "lead_time_share_1s": 0.25462962962962965,
+    "stable_turns": 216,
+    "thinker_score": 0.7626293936486312
+  },
+  "ci95": {
+    "format_validity": [
+      1.0,
+      1.0
+    ],
+    "spoken_style": [
+      0.9965930451127819,
+      0.9989288774635818
+    ],
+    "leak_f1": [
+      0.3805798063601256,
+      0.42387472970062645
+    ],
+    "decision_ba": [
+      0.8921052631578947,
+      0.9365079365079365
+    ],
+    "early_draft_agreement": [
+      0.4542118313342885,
+      0.5479616809845249
+    ],
+    "thinker_score": [
+      0.7494557602907099,
+      0.7759282014073962
+    ],
+    "lead_time_median_s": [
+      0.0,
+      0.0
+    ],
+    "lead_time_share_1s": [
+      0.1943127962085308,
+      0.3127962085308057
+    ]
+  },
+  "per_seed": {
+    "0": {
+      "n_records": 2892,
+      "format_validity": 1.0,
+      "spoken_style": 0.9978756708407871,
+      "leak_f1": 0.4021753828254218,
+      "decision_ba": 0.9132653061224489,
+      "leak_in_budget": 0.0,
+      "premature_draft_rate": 0.31952662721893493,
+      "draft_when_due": 0.46314972847168345,
+      "early_draft_agreement": 0.49983060845449845,
+      "reply_relevance": 0.5062289587739441,
+      "lead_time_median_s": 0.0,
+      "lead_time_share_1s": 0.25462962962962965,
+      "stable_turns": 216,
+      "thinker_score": 0.7626293936486312
+    }
+  },
+  "generation_seconds": 910.4,
+  "model": "thinkingmachines/Inkling-2-Mini",
+  "adapter": "/tmp/s/state/selfreplay/work/adapter",
+  "items": "eval-dev.jsonl",
+  "n_items": 2892,
+  "seeds": [
+    0
+  ],
+  "temperature": 0.7
+}
