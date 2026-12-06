@@ -36,36 +36,49 @@ fork).
    similarity (`voice_thinker/rewards.py`, no LLM judge);
    `examples/grpo/offline/inkling2/inkling2-mini-voice-thinker-offline-grpo.yaml` (DAPO loss, KL 0.05), a second
    LoRA on the SFT model merged into the base, 459 steps.
-3. The two LoRAs are stacked into this one rank-64 adapter over the base (`voice_thinker/stack_lora.py`; exact up to
-   the bf16 rounding of the merged model).
+3. The two LoRAs are stacked into one rank-64 adapter over the base (`voice_thinker/stack_lora.py`; exact up to the
+   bf16 rounding of the merged model).
+4. **Tool-calling patch**: stages 1 and 2 train every assistant turn as plain text, so that adapter stopped calling
+   tools (BFCL simple: 4% of prompts against the base's 96.5%). A short SFT on the stage 1+2 model merged into the
+   base restores it: `examples/sft/inkling2/inkling2-mini-voice-thinker-toolpatch.yaml`, 52 steps at lr 3e-5 over
+   1,057 of the base model's own tool-calling turns (`voice_thinker/tool_replay.py`, Hermes function-calling prompts
+   that declare no BFCL function), as many voice-thinker rows and 211 chat replay rows. Stacked on top, this is the
+   rank-96 adapter here.
 
 Data: [`Slothful928/inkling2-voice-thinker`](https://huggingface.co/datasets/Slothful928/inkling2-voice-thinker)
-(`sft_selfreplay` config).
+(`sft_selfreplay` and `patch` configs).
 
-## Results (test split, scored once; 3 seeds; 5,379 calls from 120 held-out dialogues)
+## Results (test split; 3 seeds; 5,379 calls from 120 held-out dialogues)
+
+This is the second test of the test split: the first scored the adapter before the tool-calling patch (thinker score
+0.752), and the patch was made after it, so both are reported.
 
 | metric | base | this adapter |
 |---|---|---|
-| thinker score (mean of the five below) | 0.671 [0.661, 0.679] | 0.752 [0.743, 0.760] |
-| format validity | 0.998 | 0.999 |
+| thinker score (mean of the five below) | 0.671 [0.661, 0.679] | 0.748 [0.739, 0.756] |
+| format validity | 0.998 | 1.000 |
 | spoken style | 0.985 | 0.998 |
-| leak-tag macro-F1 | 0.386 | 0.404 |
-| commit/revise balanced accuracy | 0.585 | 0.888 |
-| early-draft agreement | 0.398 | 0.470 |
-| share of stable turns with a usable draft ≥ 1 s before the end (from word positions) | 0.193 | 0.256 |
-| GSM8K (250, greedy) | 0.896 | 0.912 |
-| ARC-Challenge acc_norm | 0.697 | 0.695 |
-| HellaSwag (1k) acc_norm | 0.660 | 0.660 |
+| leak-tag macro-F1 | 0.386 | 0.374 |
+| commit/revise balanced accuracy | 0.585 | 0.925 |
+| early-draft agreement | 0.398 | 0.441 |
+| share of stable turns with a usable draft ≥ 1 s before the end (from word positions) | 0.193 | 0.267 |
+| GSM8K (250, greedy) | 0.896 | 0.920 |
+| ARC-Challenge acc_norm | 0.697 | 0.692 |
+| HellaSwag (1k) acc_norm | 0.660 | 0.662 |
+| IFEval (first 200) prompt-level strict / loose | 0.700 / 0.720 | 0.685 / 0.740 |
+| BFCL v3 simple (first 200): calls a tool / correct call | 0.965 / 0.875 | 0.935 / 0.865 |
 | KL(base ‖ adapter) on UltraChat replies of the base, no thinker prompt | — | 0.59 nats/token |
 
 Brackets: 95% bootstrap intervals over dialogues. Eval: `python -m voice_thinker.evaluate --adapter <this repo>
---items hf://datasets/Slothful928/inkling2-voice-thinker/eval/test.jsonl --seeds 0 --regression --out report.json`.
+--items hf://datasets/Slothful928/inkling2-voice-thinker/eval/test.jsonl --seeds 0 --regression --out report.json`;
+IFEval and BFCL with `competition/ops/general_probe.py` in the fork.
 
 ## Limits
 
 - The gain is mostly in deciding, at the end of a turn, whether the draft still fits (commit/revise). Leak tags,
-  early drafts and lead time improve only a little and stay far from the targets set before training.
-- The KL above is high because the adapter is more certain of the base's own tokens (it picks the base's top token
-  94% of the time, at a lower entropy), not because it writes differently; the reverse KL is 0.19. Our pre-registered
-  bar of 0.05 on this KL was missed.
+  early drafts and lead time improve only a little and stay far from the targets set before training; leak-tag F1 is
+  slightly below the base.
+- The KL above is high because the adapter is more certain of the base's own tokens (before the patch it picked the
+  base's top token 94% of the time, at a lower entropy), not because it writes differently; the reverse KL was 0.19.
+  Our pre-registered bar of 0.05 on this KL was missed.
 - Evaluated with transformers `generate`; the competition's 1.3.0 vLLM image does not serve Inkling 2 Mini.
