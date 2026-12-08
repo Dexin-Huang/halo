@@ -28,7 +28,7 @@ track: "ft-inkling"
 # Best-use tracks this project also enters, one per partner platform you used:
 #   modal, baseten, nebius (Token Factory), openrouter, firecrawl, lovable, white-circle
 # They aren't separate projects. Each is judged on its own.
-partner_tracks: []
+partner_tracks: ["modal", "openrouter"]
 
 # One line naming what you did, for example "Fused MoE router removes two host syncs per layer".
 title: "Inkling 2 Mini as the streaming thinker of a full-duplex voice agent: Halo SFT, then Halo offline GRPO"
@@ -58,7 +58,7 @@ run:
   config: "examples/sft/inkling2/inkling2-mini-voice-thinker-lora.yaml"        # path of the configuration it uses, if any
   gpus: 1           # GPUs it needs, 1 to 8, on one node
   hardware: "H200"      # GPU type you measured on: H100 | H200 | B200 | B300 | RTX 6000 PRO. You are ranked per type.
-  minutes: null     # how long the command takes on that hardware
+  minutes: 405      # how long the command takes on that hardware
 
 # ------------------------------------------------------------------------------------------------------------
 # 3. What you measured                                                                          (every track)
@@ -133,8 +133,8 @@ finetune:
 # Every platform you list must also be in the "Platforms used" section of your writeup: what ran where, how
 # much, and why. A platform you don't disclose there can't count toward its partner's track.
 partner:
-  used: ""          # which partner platforms you used, and for what
-  url: ""           # where to look at what you built, for example a demo
+  used: "OpenRouter: all teacher data generation and the annotation check pass (openai/gpt-oss-120b, qwen/qwen3-235b-a22b-2507; about $5.40), and the fresh eval-item generator (voice_thinker/teacher.py, generate.py, verify.py, fresh.py). Modal: single-H200 jobs for the second half of the first SFT, all of the first offline GRPO (sampling, merge, Halo grpo/offline training) and every evaluation of the first adapter, about 13 H200-hours estimated from run times (competition/ops/modal_jobs.py, run_sft_modal.sh, run_grpo_modal.sh, run_eval_modal.sh)."
+  url: "https://huggingface.co/spaces/Slothful928/inkling2-voice-thinker-demo"           # where to look at what you built, for example a demo
   video: ""
 
 # ------------------------------------------------------------------------------------------------------------
@@ -151,7 +151,7 @@ partner:
 #   - Before the cutoff, for the judged submission: publish your writeup (below), post on X for a
 #     post-training track (finetune.post), push your final code to your public fork, and make your HuggingFace
 #     model and datasets public. Push nothing after the cutoff, to GitHub or to HuggingFace.
-final_review: false
+final_review: true
 # TRAJECTORIES. Some tracks judge how you worked with coding agents and models. If you used agents and don't
 # submit your trajectories, you're not in those tracks. A submission without trajectories is still judged.
 # Trajectories are the session logs your agents saved while you worked, from your own harness too. Send only
@@ -162,14 +162,14 @@ final_review: false
 #      https://huggingface.co/ address here. An archive under 10 MB can be committed instead: list its path,
 #      for example trajectories.tar.gz.
 trajectories: []
-builds_on: []       # anyone else's published work you reused. You only get credit for what you add on top.
-writeup: ""         # address of your writeup on your HuggingFace Space or on Lovable, open to anyone
+builds_on: ["thinkingmachines/Inkling-2-Mini (base model)", "openai/gpt-oss-120b and Qwen/Qwen3-235B-A22B-Instruct-2507 via OpenRouter (teacher models for the synthetic dialogues)", "allenai/soda, google/Synthetic-Persona-Chat, HuggingFaceTB/everyday-conversations-llama3.1-2k (seed situations and personas)", "HuggingFaceH4/ultrachat_200k (prompts for general-chat replay)", "NousResearch/hermes-function-calling-v1 (prompts for tool-calling replay)", "sentence-transformers/all-MiniLM-L6-v2 (reply similarity in the rewards and metrics)", "google/IFEval with lm-evaluation-harness v0.4.8's checkers, gorilla-llm/Berkeley-Function-Calling-Leaderboard, ARC-Challenge, HellaSwag, GSM8K (general-ability checks)"]
+writeup: "https://huggingface.co/spaces/Slothful928/inkling2-voice-thinker-demo"         # address of your writeup on your HuggingFace Space or on Lovable, open to anyone
                     # without signing in. Required with final_review: true. Keep it online until results
                     # are out. Cover: what you did and why, method, results, how to
                     # reproduce, third-party materials, your team lead (Team lead: @your-github-handle), and
                     # a "Platforms used" section.
 artifacts: ["competition/results/"]       # paths with logs, traces or profiles
-agents: []          # coding agents used: - {name: "Claude Code", model: "..."}
+agents: [{name: "Claude Code (omp harness)", model: "claude-opus-5-5"}]
 notes: "eval_command interface: --adapter <hub repo or path> scores the adapter; drop --adapter for the base model; --seeds N picks the seed; --model names another base. One seed of the test split is about 28 min (adapter) and 38 min (base) of generation on one H200, plus under 10 min for model load and the regression set (collateral KL, ARC-Challenge, HellaSwag 1k, GSM8K 250). IFEval and BFCL points: competition/ops/general_probe.py. Fresh items of the same kind: python -m voice_thinker.fresh --n 40 --out fresh/ (new seeds, no overlap with any released dialogue; needs OPENROUTER_API_KEY or NEBIUS_API_KEY), then evaluate --items fresh/eval.jsonl. The reported result is the second test of the test split. The first test scored the adapter before the tool-calling patch (thinker 0.7517); afterwards our own BFCL probe showed it had stopped calling tools (call rate 0.04 vs 0.965), so we added the patch (stage 3), checked it on dev and held-out tool prompts, and tested once more. Both tests and our first training (UltraChat answers as replay, which shifted the general-chat style) are in competition/results and the writeup. run.command reproduces the released adapter in one uninterrupted run."
 limitations: "Pre-registered targets met: format validity, commit/revise (>= 0.85), ARC-Challenge and HellaSwag (drop <= 1 pt), GSM8K (drop <= 2 pt; +2.4). Missed: leak-tag F1 (0.37 vs 0.70, slightly below the base's 0.39), early-draft agreement (0.44 vs 0.80), lead time (0.27 vs 0.60), collateral KL(base || tuned) on general chat without the thinker prompt (0.59 nats/token vs 0.05; before the patch the adapter kept the base's top token 94% of the time at lower entropy, reverse KL 0.19), spoken style >= base + 0.25 (unreachable: base 0.985). The leak-position target (tag closed within 8 tokens) was mis-specified: the empty tag alone is 13-14 Inkling tokens, so both models score 0. IFEval prompt-strict is 1.5 pt below the base; BFCL is 1-3 pt below. The pick between our first and second adapter split under the registered rule and was broken after registration, and the final result is a second test after a fix (writeup). Lead time is computed from transcript word positions at 2.5 words per second, not measured latency. Evaluated with transformers generate: the 1.3.0 vLLM image does not serve Inkling 2 Mini."
 # Name the exact model you worked on as `model` under `extra`, by its Hub ID: submissions are compared on the same

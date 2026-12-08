@@ -1,10 +1,14 @@
-"""Upload the entry's dataset or adapter to a PRIVATE Hugging Face repo, without the HF token touching this machine.
+"""Upload the entry's dataset, adapter and Space to Hugging Face, and publish them, without the HF token touching
+this machine.
 
-The token lives in the Modal secret `huggingface`; a CPU Modal function creates the repo (private, never made public
-here: that is the user's call) and uploads the files with the card. Nothing here prints the token.
+The token lives in the Modal secret `huggingface`; a CPU Modal function creates each repo private and uploads the
+files with the card. Making a repo public is a separate, explicit step (`publish`), taken only on the owner's word.
+Nothing here prints the token.
 
     modal run ops/hf_release.py::dataset --release data/release --repo inkling2-voice-thinker
     modal run ops/hf_release.py::adapter --path <adapter dir> --repo inkling2-mini-voice-thinker-lora --card <card.md>
+    modal run ops/hf_release.py::space --path demo --repo inkling2-voice-thinker-demo
+    modal run ops/hf_release.py::publish --repos "model:inkling2-mini-voice-thinker-lora,dataset:inkling2-voice-thinker"
 """
 
 from __future__ import annotations
@@ -45,7 +49,13 @@ def _upload(files: dict, repo: str, repo_type: str, message: str) -> dict:
     tok = next(os.environ[k] for k in ("HF_TOKEN", "HUGGING_FACE_HUB_TOKEN", "HUGGINGFACE_TOKEN") if os.environ.get(k))
     api = HfApi(token=tok)
     repo_id = f"{api.whoami()['name']}/{repo}"
-    api.create_repo(repo_id, repo_type=repo_type, private=True, exist_ok=True)
+    api.create_repo(
+        repo_id,
+        repo_type=repo_type,
+        private=True,
+        exist_ok=True,
+        **({"space_sdk": "gradio"} if repo_type == "space" else {}),
+    )
     ops = [CommitOperationAdd(path_in_repo=p, path_or_fileobj=io.BytesIO(b)) for p, b in files.items()]
     info = api.create_commit(repo_id, ops, commit_message=message, repo_type=repo_type)
     private = api.repo_info(repo_id, repo_type=repo_type).private
@@ -73,3 +83,44 @@ def adapter(path: str, repo: str, card: str):
     files = {p: (root / p).read_bytes() for p in keep}
     files["README.md"] = Path(card).read_bytes()
     print(json.dumps(_upload.remote(files, repo, "model", "Voice-thinker LoRA for the White Circle Halo Competition")))  # noqa: T201
+
+
+@app.local_entrypoint()
+def space(path: str, repo: str):
+    """Every file of the Space directory (README.md with the Space front matter, app.py and its data)."""
+    import json  # noqa: PLC0415
+
+    root = Path(path)
+    files = {p.name: p.read_bytes() for p in root.iterdir() if p.is_file() and p.suffix in (".md", ".py", ".json")}
+    print(  # noqa: T201
+        json.dumps(
+            _upload.remote(files, repo, "space", "Writeup and replay demo for the White Circle Halo Competition")
+        )
+    )
+
+
+@app.function(image=image, secrets=[secret], timeout=300)
+def _publish(targets: list) -> list:
+    import os  # noqa: PLC0415
+
+    from huggingface_hub import HfApi  # noqa: PLC0415
+
+    tok = next(os.environ[k] for k in ("HF_TOKEN", "HUGGING_FACE_HUB_TOKEN", "HUGGINGFACE_TOKEN") if os.environ.get(k))
+    api = HfApi(token=tok)
+    user = api.whoami()["name"]
+    out = []
+    for repo_type, repo in targets:
+        repo_id = f"{user}/{repo}"
+        api.update_repo_settings(repo_id, private=False, repo_type=repo_type)
+        out.append(
+            {"repo": repo_id, "type": repo_type, "private": api.repo_info(repo_id, repo_type=repo_type).private}
+        )
+    return out
+
+
+@app.local_entrypoint()
+def publish(repos: str):
+    """Make the listed repos public, `type:name` comma-separated (type model, dataset or space)."""
+    import json  # noqa: PLC0415
+
+    print(json.dumps(_publish.remote([tuple(r.split(":", 1)) for r in repos.split(",")])))  # noqa: T201

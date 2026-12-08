@@ -9,7 +9,7 @@ update this file in the same commit as the manifest, and state no number here th
 - Model: thinkingmachines/Inkling-2-Mini
 - Category (optimization tracks): not applicable
 - Reference row (optimization tracks): not applicable
-- Best-use tracks: <!-- to be decided by the team lead -->
+- Best-use tracks: modal, openrouter
 - Team lead: @Dexin-Huang (Dexin Huang, dh3172@columbia.edu, Discord _slothful)
 - Branch of the public fork that holds the final code: work
 
@@ -62,7 +62,17 @@ seed.
 
 ## What it builds on
 
-<!-- to be confirmed by the team lead -->
+- `thinkingmachines/Inkling-2-Mini`, the base model.
+- `openai/gpt-oss-120b` and `Qwen/Qwen3-235B-A22B-Instruct-2507` through OpenRouter, the teacher models of the
+  synthetic dialogues.
+- `allenai/soda`, `google/Synthetic-Persona-Chat` and `HuggingFaceTB/everyday-conversations-llama3.1-2k`, seed
+  situations and personas; `HuggingFaceH4/ultrachat_200k`, prompts for general-chat replay;
+  `NousResearch/hermes-function-calling-v1`, prompts for tool-calling replay.
+- `sentence-transformers/all-MiniLM-L6-v2`, reply similarity in the rewards and metrics.
+- `google/IFEval` with lm-evaluation-harness v0.4.8's checkers, BFCL v3, ARC-Challenge, HellaSwag and GSM8K, the
+  general-ability checks.
+
+Writeup and replay demo: https://huggingface.co/spaces/Slothful928/inkling2-voice-thinker-demo
 
 ## Limits
 
